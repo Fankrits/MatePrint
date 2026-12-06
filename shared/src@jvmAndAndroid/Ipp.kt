@@ -1,5 +1,7 @@
 package com.fankrits.mateprint
 
+import com.hp.jipp.encoding.IppInputStream
+import com.hp.jipp.encoding.IppOutputStream
 import com.hp.jipp.encoding.IppPacket
 import com.hp.jipp.encoding.Tag
 import com.hp.jipp.model.Types
@@ -58,9 +60,9 @@ object HttpIpp : IppClientTransport {
             c.readTimeout = 60_000 // a printer can sit on a big raster for a while before answering
             c.setRequestProperty("Content-Type", "application/ipp")
             c.setChunkedStreamingMode(64 * 1024)
-            c.outputStream.use { request.packet.write(it); request.data?.copyTo(it) }
+            c.outputStream.use { out -> IppOutputStream(out).apply { write(request.packet); flush() }; request.data?.copyTo(out) }
             if (c.responseCode != 200) throw IOException("Printer answered HTTP ${c.responseCode}")
-            return IppPacketData(c.inputStream.use { IppPacket.read(it) })
+            return IppPacketData(c.inputStream.use { IppInputStream(it).readPacket() })
         } finally {
             c.disconnect()
         }

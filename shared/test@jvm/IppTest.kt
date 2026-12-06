@@ -1,6 +1,8 @@
 package com.fankrits.mateprint
 
 import com.hp.jipp.encoding.AttributeGroup.Companion.groupOf
+import com.hp.jipp.encoding.IppInputStream
+import com.hp.jipp.encoding.IppOutputStream
 import com.hp.jipp.encoding.IppPacket
 import com.hp.jipp.encoding.Resolution
 import com.hp.jipp.encoding.ResolutionUnit
@@ -19,6 +21,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
+private fun encode(p: IppPacket) = ByteArrayOutputStream().also { IppOutputStream(it).apply { write(p); flush() } }.toByteArray()
+
 /** An IPP printer on localhost, speaking real HTTP, that keeps whatever job it is sent. */
 private class FakeIppPrinter(private val formats: List<String> = listOf("image/pwg-raster", "image/jpeg")) : AutoCloseable {
     var job: IppPacket? = null
@@ -27,9 +31,9 @@ private class FakeIppPrinter(private val formats: List<String> = listOf("image/p
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/ipp/print") { ex ->
             val all = ex.requestBody.readBytes()
-            val req = IppPacket.read(ByteArrayInputStream(all))
+            val req = IppInputStream(ByteArrayInputStream(all)).readPacket()
             // IppPacket.read buffers ahead, so the stream position can't say where the document starts; the packet's own length can.
-            val packetLength = ByteArrayOutputStream().also { req.write(it) }.size()
+            val packetLength = encode(req).size
             val resp = when (req.operation) {
                 Operation.getPrinterAttributes -> IppPacket(
                     Status.successfulOk, req.requestId,
@@ -51,7 +55,7 @@ private class FakeIppPrinter(private val formats: List<String> = listOf("image/p
                 }
                 else -> IppPacket(Status.serverErrorOperationNotSupported, req.requestId)
             }
-            val out = ByteArrayOutputStream().also { resp.write(it) }.toByteArray()
+            val out = encode(resp)
             ex.responseHeaders.add("Content-Type", "application/ipp")
             ex.sendResponseHeaders(200, out.size.toLong())
             ex.responseBody.use { it.write(out) }
