@@ -157,9 +157,6 @@ class IppTest {
     @Test
     fun `says why it won't print instead of failing quietly`() = runBlocking {
         val link = IppLink()
-        val sample = assertFailsWith<IllegalStateException> { link.print(DemoPrinters.first(), SampleDoc, PrintJobConfig()) }
-        assertTrue("sample data" in sample.message!!)
-
         FakeIppPrinter(formats = listOf("image/urf", "image/jpeg")).use { fake -> // AirPrint only
             val probe = link.probe(fake.address)
             val printer = Printer("t", probe.name, Transport.Wifi, fake.address, Protocol.Ipp, probe.caps, probe.ipp)
@@ -169,5 +166,15 @@ class IppTest {
 
         val gone = assertFailsWith<IllegalStateException> { link.probe("127.0.0.1:1") } // nothing listens on port 1
         assertTrue("Couldn't reach" in gone.message!!)
+    }
+}
+
+class DiscoverTest {
+    @Test
+    fun `a discovered service becomes an address ippUri reads back`() {
+        assertEquals("192.168.1.20", ippAddress("192.168.1.20", 631, "ipp/print"))
+        assertEquals("192.168.1.20", ippAddress("192.168.1.20", 631, ""))
+        assertEquals("192.168.1.20:8631/ipp/lp", ippAddress("192.168.1.20", 8631, "/ipp/lp"))
+        assertEquals("ipp://192.168.1.20:8631/ipp/lp", ippUri(ippAddress("192.168.1.20", 8631, "ipp/lp")).toString())
     }
 }

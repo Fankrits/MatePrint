@@ -6,24 +6,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import ngga.ring.printer.util.escpos.ESCPosImageHelper as Raster
 
-const val SAMPLE_SIZE = 64
-const val SAMPLE_PAGES = 4 // pages in the built-in sample document
-private const val SAMPLE_VARIANTS = 3 // distinct page images; page i uses variant i % 3
-
-/** Procedural stand-in for a document page, shown until a file is picked. Packed 0xRRGGBB. */
-fun samplePhoto(n: Int = SAMPLE_SIZE, variant: Int = 0): IntArray = IntArray(n * n) { i ->
-    val x = (i % n) / (n - 1f)
-    val y = (i / n) / (n - 1f)
-    val dx = x - 0.65f
-    val dy = y - 0.35f
-    val sun = if (dx * dx + dy * dy < 0.03f) 1f else 0f
-    val r = (x * 200 + sun * 55).toInt().coerceIn(0, 255)
-    val g = ((1 - y) * 170 + sun * 85).toInt().coerceIn(0, 255)
-    val b = ((1 - x) * 220 * (1 - y * 0.5f) + sun * 35).toInt().coerceIn(0, 255)
-    val (c1, c2, c3) = when (variant % SAMPLE_VARIANTS) { 0 -> Triple(r, g, b); 1 -> Triple(g, b, r); else -> Triple(b, r, g) }
-    (c1 shl 16) or (c2 shl 8) or c3
-}
-
 fun luma(rgb: Int) = (299 * (rgb shr 16 and 255) + 587 * (rgb shr 8 and 255) + 114 * (rgb and 255)) / 1000
 
 /**

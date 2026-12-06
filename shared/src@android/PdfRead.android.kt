@@ -98,25 +98,30 @@ actual fun openPdf(bytes: ByteArray): PdfFile {
         }
         return AndroidPdfFile(tempFile, pfd, renderer, sizes)
     } catch (e: SecurityException) {
-        runCatching { renderer?.close() }
-        runCatching { pfd?.close() }
+        quietly { renderer?.close() }
+        quietly { pfd?.close() }
         tempFile.delete()
         throw IllegalArgumentException("This PDF is password protected.", e)
     } catch (e: IllegalArgumentException) {
-        runCatching { renderer?.close() }
-        runCatching { pfd?.close() }
+        quietly { renderer?.close() }
+        quietly { pfd?.close() }
         tempFile.delete()
         if (e.message == "This PDF has no pages.") throw e
         throw IllegalArgumentException("That file isn't a readable PDF.", e)
     } catch (e: IOException) {
-        runCatching { renderer?.close() }
-        runCatching { pfd?.close() }
+        quietly { renderer?.close() }
+        quietly { pfd?.close() }
         tempFile.delete()
         throw IllegalArgumentException("That file isn't a readable PDF.", e)
     } catch (e: IllegalStateException) {
-        runCatching { renderer?.close() }
-        runCatching { pfd?.close() }
+        quietly { renderer?.close() }
+        quietly { pfd?.close() }
         tempFile.delete()
         throw IllegalArgumentException("That file isn't a readable PDF.", e)
     }
+}
+
+/** Cleanup after a failure must not hide the failure itself. */
+private inline fun quietly(block: () -> Unit) {
+    try { block() } catch (_: Exception) {}
 }

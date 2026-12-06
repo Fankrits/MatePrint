@@ -1,7 +1,10 @@
 package com.fankrits.mateprint
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,10 +19,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -32,17 +38,21 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -52,7 +62,50 @@ import com.fankrits.mateprint.resources.ic_add
 import com.fankrits.mateprint.resources.ic_close
 import com.fankrits.mateprint.resources.ic_remove
 import org.jetbrains.compose.resources.painterResource
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+/** Tap selects the profile; the X on a selected one deselects it; hold for Rename / Delete. */
+@Composable
+private fun ProfileChip(vm: PrintViewModel, p: Profile, selected: Boolean) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) } // the release that ends a long press must not also count as a tap
+    val holdMs = LocalViewConfiguration.current.longPressTimeoutMillis
+    LaunchedEffect(pressed) { if (pressed) { delay(holdMs); held = true; menu = true } }
+    Box {
+        InputChip(
+            selected = selected,
+            onClick = { if (held) held = false else vm.config = vm.settingsOf(p) },
+            label = { Text(p.name) },
+            interactionSource = source,
+            trailingIcon = if (!selected) null else ({
+                Icon(painterResource(Res.drawable.ic_close), "Deselect ${p.name}", Modifier.size(InputChipDefaults.IconSize).clickable { vm.deselectProfile() })
+            }),
+        )
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text("Rename") }, onClick = { menu = false; renaming = true })
+            DropdownMenuItem({ Text("Delete") }, onClick = { menu = false; vm.profiles.remove(p) })
+        }
+    }
+    if (renaming) {
+        var name by remember { mutableStateOf(p.name) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Rename") },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    vm.profiles.indexOf(p).takeIf { it >= 0 }?.let { vm.profiles[it] = p.copy(name = name.trim()) }
+                    renaming = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton({ renaming = false }) { Text("Cancel") } },
+        )
+    }
+}
 
 /**
  * All print settings in one scrolling panel. The first three rows (profiles, paper, color/duplex) are the
@@ -68,22 +121,18 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
     val eff = cfg.effectiveFor(caps)
     val file = caps?.file == true // Save as PDF: no duplex unit, no copies
     fun edit(f: PrintJobConfig.() -> PrintJobConfig) { vm.config = vm.config.f() }
+    // Options this printer reports it can't do are hidden (duplex) or greyed out (the rest), the way the system print dialog does.
+    val canDuplex = !file && caps?.duplex != false
+    val canBorderless = caps?.borderless != false
+    // A saved profile or an earlier printer may have left duplex on; the toggle is gone, so switch it off rather than strand it.
+    LaunchedEffect(cfg.duplex, canDuplex) { if (cfg.duplex && !canDuplex) edit { copy(duplex = false) } }
 
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(vm.profiles) { p ->
-                InputChip(
-                    selected = vm.settingsOf(p) == cfg,
-                    onClick = { vm.config = vm.settingsOf(p) },
-                    label = { Text(p.name) },
-                    trailingIcon = {
-                        Icon(painterResource(Res.drawable.ic_close), "Delete profile", Modifier.size(InputChipDefaults.IconSize).clickable { vm.profiles.remove(p) })
-                    },
-                )
-            }
+            items(vm.profiles) { p -> ProfileChip(vm, p, selected = vm.settingsOf(p) == cfg) }
             item {
                 AssistChip(
                     onClick = {
@@ -103,10 +152,10 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(2f), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                ToggleButton(cfg.color, { edit { copy(color = true) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()) { Text("Color") }
-                ToggleButton(!cfg.color, { edit { copy(color = false) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()) { Text("B&W") }
+                ToggleButton(eff.color, { edit { copy(color = true) } }, Modifier.weight(1f), enabled = caps?.color != false, shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()) { Text("Color") }
+                ToggleButton(!eff.color, { edit { copy(color = false) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()) { Text("B&W") }
             }
-            if (!file) ToggleButton(cfg.duplex, { edit { copy(duplex = it) } }, Modifier.weight(1f)) { Text("Duplex") }
+            if (canDuplex) ToggleButton(cfg.duplex, { edit { copy(duplex = it) } }, Modifier.weight(1f)) { Text("Duplex") }
         }
 
         HorizontalDivider()
@@ -122,10 +171,10 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
         if (cfg.pagesPerSheet > 1) {
             LabeledSlider("Spacing", cfg.gapMm, 0f..20f, "${cfg.gapMm.roundToInt()} mm") { edit { copy(gapMm = it.roundToInt().toFloat()) } }
         }
-        ChipChoice("Image size", ImageSizes.all, cfg.imageSize, { it.name }, scroll = true) { edit { copy(imageSize = it) } }
+        ChipChoice("Image size", ImageSizes.all, cfg.imageSize, { it.name }, scroll = true, enabled = { canBorderless || it != ImageSizes.FullPage }) { edit { copy(imageSize = it) } }
         SegmentedChoice("Scaling", Scaling.entries, cfg.scaling, { it.label }) { edit { copy(scaling = it) } }
         SegmentedChoice("Orientation", Orientation.entries, cfg.orientation, { it.label }) { edit { copy(orientation = it) } }
-        SegmentedChoice("Margins", MarginMode.entries, cfg.marginMode, { it.label }) { edit { copy(marginMode = it) } }
+        SegmentedChoice("Margins", MarginMode.entries, cfg.marginMode, { it.label }, enabled = { canBorderless || it != MarginMode.None }) { edit { copy(marginMode = it) } }
         if (cfg.marginMode == MarginMode.Custom) {
             LabeledSlider("Margin", cfg.customMarginMm, 0f..30f, "${cfg.customMarginMm.roundToInt()} mm") { edit { copy(customMarginMm = it.roundToInt().toFloat()) } }
         }
@@ -159,10 +208,10 @@ private fun Heading(text: String) =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> ChipChoice(label: String, options: List<T>, selected: T, name: (T) -> String, scroll: Boolean = false, onSelect: (T) -> Unit) {
+private fun <T> ChipChoice(label: String, options: List<T>, selected: T, name: (T) -> String, scroll: Boolean = false, enabled: (T) -> Boolean = { true }, onSelect: (T) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        val chip: @Composable (T) -> Unit = { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(name(o)) }) }
+        val chip: @Composable (T) -> Unit = { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, enabled = enabled(o), label = { Text(name(o)) }) }
         // Long lists scroll sideways like the paper row (one row, never wrapping); short ones wrap so every option stays visible.
         if (scroll) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(options) { chip(it) } }
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { options.forEach { chip(it) } }
@@ -203,7 +252,7 @@ private fun PagesPerSheet(value: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
-private fun <T> SegmentedChoice(label: String, options: List<T>, selected: T, name: (T) -> String, onSelect: (T) -> Unit) {
+private fun <T> SegmentedChoice(label: String, options: List<T>, selected: T, name: (T) -> String, enabled: (T) -> Boolean = { true }, onSelect: (T) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -211,6 +260,7 @@ private fun <T> SegmentedChoice(label: String, options: List<T>, selected: T, na
                 SegmentedButton(
                     selected = o == selected,
                     onClick = { onSelect(o) },
+                    enabled = enabled(o),
                     shape = SegmentedButtonDefaults.itemShape(i, options.size),
                     label = { Text(name(o), maxLines = 1) },
                 )
@@ -237,6 +287,8 @@ private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPoin
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
             Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Slider(value, onChange, valueRange = range, steps = steps)
+        val state = remember(range, steps) { SliderState(value, steps, range) }
+        SideEffect { if (!state.isDragging && state.value != value) state.value = value } // the caller owns the value
+        Slider(state, onValueChange = onChange)
     }
 }

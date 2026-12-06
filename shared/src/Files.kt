@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
 import io.github.vinceglb.filekit.dialogs.FileKitMode
@@ -24,6 +26,9 @@ import kotlinx.coroutines.withContext
 class Picked(val name: String, val bytes: ByteArray)
 
 enum class PickKind { Image, Document }
+
+/** Files handed to the app from outside (Open with, Share, the command line). App opens them as soon as it sees some. */
+var incoming by mutableStateOf<List<Picked>>(emptyList())
 
 /**
  * Returns a function that opens the system file picker. Images can be picked several at a time (each becomes a page, in the

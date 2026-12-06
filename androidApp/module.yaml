@@ -7,10 +7,18 @@ dependencies:
   - $compose.uiTooling
 
 settings:
-  compose: enabled
+  kotlin:
+    version: 2.5.0
+  compose:
+    enabled: true
+    version: 1.13.0
   android:
     applicationId: com.fankrits.mateprint
     namespace: com.fankrits.mateprint
+    # Compose 1.13 is built against Android 37.1. This only sets what the code compiles against; targetSdk below stays 36.
+    compileSdk:
+      apiLevel: 37
+      minorApiLevel: 1
     # Local-network access is implicit up to API 36. Targeting 37 makes it a runtime permission (ACCESS_LOCAL_NETWORK),
     # which this app would have to request before reaching any printer: https://developer.android.com/privacy-and-security/local-network-permission
     targetSdk: 36

@@ -41,7 +41,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,7 +59,6 @@ import com.fankrits.mateprint.resources.ic_check_circle
 import com.fankrits.mateprint.resources.ic_chevron_right
 import com.fankrits.mateprint.resources.ic_description
 import com.fankrits.mateprint.resources.ic_info
-import com.fankrits.mateprint.resources.ic_language
 import com.fankrits.mateprint.resources.ic_photo_library
 import com.fankrits.mateprint.resources.ic_print
 import kotlinx.coroutines.launch
@@ -71,11 +72,10 @@ private fun PrinterHeader(printer: Printer?, onClick: () -> Unit, action: (@Comp
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         ListItem(
             leadingContent = { MIcon(if (printer?.isPdf == true) Res.drawable.ic_description else Res.drawable.ic_print) },
-            headlineContent = { Text(printer?.name ?: "No printer selected") },
             supportingContent = { Text(printer?.address ?: "Tap to choose one", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             trailingContent = action ?: { MIcon(Res.drawable.ic_chevron_right) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        )
+        ) { Text(printer?.name ?: "No printer selected") }
     }
 }
 
@@ -99,24 +99,23 @@ private fun Hints(hints: List<String>, modifier: Modifier = Modifier) {
 enum class Source(val title: String, val icon: DrawableResource) {
     Photos("Photos & images", Res.drawable.ic_photo_library),
     Documents("Documents (PDF)", Res.drawable.ic_article),
-    Web("Web pages", Res.drawable.ic_language),
 }
 
 @Composable
 fun HomeScreen(vm: PrintViewModel, onPrinters: () -> Unit, onPreview: () -> Unit, onSource: (Source) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         PrinterHeader(vm.printer, onPrinters)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = DockInset)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
             // What will print, with a way back to its preview.
-            val doc = vm.doc
-            ListItem(
-                modifier = Modifier.clickable(onClick = onPreview),
-                overlineContent = { Text("Current document") },
-                headlineContent = { Text(doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingContent = { Text(if (doc === SampleDoc) "Sample · ${doc.count} pages. Choose a file below to print your own." else pagesText(doc.count)) },
-                trailingContent = { MIcon(Res.drawable.ic_chevron_right) },
-            )
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            vm.doc?.let { doc ->
+                ListItem(
+                    modifier = Modifier.clickable(onClick = onPreview),
+                    overlineContent = { Text("Current document") },
+                    supportingContent = { Text(pagesText(doc.count)) },
+                    trailingContent = { MIcon(Res.drawable.ic_chevron_right) },
+                ) { Text(doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            }
             Source.entries.forEach { source ->
                 ListItem(
                     modifier = Modifier.clickable { onSource(source) },
@@ -125,9 +124,8 @@ fun HomeScreen(vm: PrintViewModel, onPrinters: () -> Unit, onPreview: () -> Unit
                             Box(contentAlignment = Alignment.Center) { MIcon(source.icon) }
                         }
                     },
-                    headlineContent = { Text(source.title, style = MaterialTheme.typography.titleLarge) },
                     trailingContent = { MIcon(Res.drawable.ic_chevron_right) },
-                )
+                ) { Text(source.title, style = MaterialTheme.typography.titleLarge) }
             }
         }
     }
@@ -164,8 +162,9 @@ fun PreviewScreen(vm: PrintViewModel, sheet: BottomSheetScaffoldState, wide: Boo
 @Composable
 private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onPrint: () -> Unit, modifier: Modifier = Modifier) {
     val printer = vm.printer
-    val job = vm.job // what will really print: this document, these settings, this printer's limits
-    val hints = preflightHints(vm.config, printer?.caps, vm.doc)
+    val doc = vm.doc ?: return
+    val job = vm.job ?: return // what will really print: this document, these settings, this printer's limits
+    val hints = preflightHints(vm.config, printer?.caps, doc)
     val sheets = job.sheets
 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -177,8 +176,8 @@ private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onPrint: () 
         }
         if (hints.isNotEmpty()) Hints(hints, Modifier.padding(horizontal = 16.dp))
         Text(
-            "${vm.doc.name} · $sheets ${if (sheets == 1) "sheet" else "sheets"}" +
-                if (job.pageNumbers.size != vm.doc.count) " · ${job.pageNumbers.size} of ${pagesText(vm.doc.count)}" else "",
+            "${doc.name} · $sheets ${if (sheets == 1) "sheet" else "sheets"}" +
+                if (job.pageNumbers.size != doc.count) " · ${job.pageNumbers.size} of ${pagesText(doc.count)}" else "",
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         // The pages get whatever height the header and hints leave, so they always sit fully above the sheet.
@@ -208,17 +207,6 @@ fun PrintersScreen(vm: PrintViewModel, onInspect: (Printer) -> Unit) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                Text(
-                    "Tap + to add a network printer by its address; its capabilities are read from the printer itself. " +
-                        "Save as PDF works like a printer: choose it, set up the pages, then tap Export. " +
-                        "Printers marked Sample are placeholders. Automatic discovery, USB and Bluetooth aren't wired up yet.",
-                    Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
         items(vm.printers, key = { it.id }) { p ->
             PrinterCard(p, p.id == vm.config.printerId, { vm.config = vm.config.copy(printerId = p.id) }, { onInspect(p) })
         }
@@ -237,7 +225,6 @@ private fun PrinterCard(p: Printer, selected: Boolean, onSelect: () -> Unit, onI
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(p.name, style = MaterialTheme.typography.titleMedium)
-                    if (p.demo) Text("Sample", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                     if (selected) MIcon(Res.drawable.ic_check_circle, "Selected", Modifier.size(18.dp))
                 }
                 Text(if (p.isPdf) p.address else "${p.transport.label} · ${p.address}", style = MaterialTheme.typography.bodyMedium)
@@ -254,12 +241,34 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
     var address by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    var found by remember { mutableStateOf<List<Found>?>(null) } // null while searching
+    var search by remember { mutableIntStateOf(0) }
+    LaunchedEffect(search) { found = null; found = vm.discover() }
+    fun add(a: String) = scope.launch {
+        runCatching { vm.addPrinter(a) }
+            .onSuccess { onClose(it) }
+            .onFailure { error = it.message ?: "Couldn't add the printer." }
+    }
     AlertDialog(
         onDismissRequest = { if (!vm.busy) onClose(null) },
         title = { Text("Add printer") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Enter the printer's IP address or host name. Your device must be on the same network.", style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Printers on this Wi-Fi", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    TextButton(enabled = found != null && !vm.busy, onClick = { search++ }) { Text("Search again") }
+                }
+                when (val f = found) {
+                    null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else -> if (f.isEmpty()) Text("None found. Enter the address below instead.", style = MaterialTheme.typography.bodyMedium)
+                    else f.forEach { p ->
+                        ListItem(
+                            supportingContent = { Text(p.address) },
+                            modifier = Modifier.clickable(enabled = !vm.busy) { add(p.address) },
+                        ) { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+                Text("Or enter the printer's IP address or host name.", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it; error = null },
@@ -276,13 +285,7 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
         confirmButton = {
             TextButton(
                 enabled = address.isNotBlank() && !vm.busy,
-                onClick = {
-                    scope.launch {
-                        runCatching { vm.addPrinter(address) }
-                            .onSuccess { onClose(it) }
-                            .onFailure { error = it.message ?: "Couldn't add the printer." }
-                    }
-                },
+                onClick = { add(address) },
             ) { Text("Add") }
         },
         dismissButton = { TextButton(enabled = !vm.busy, onClick = { onClose(null) }) { Text("Cancel") } },
@@ -306,11 +309,10 @@ fun InspectorSheet(p: Printer, onRemove: () -> Unit, onDismiss: () -> Unit) {
                 Detail("Connection", p.transport.label)
                 Detail("Address", p.address)
                 Detail("Language", p.protocol.label)
-                if (p.demo) Detail("Source", "Sample data, not a real printer")
                 Detail("Type", if (p.caps.thermal) "Thermal (1-bit head)" else "Page printer")
             }
-            // Samples and Save as PDF are built in; only a printer you added can go. Kept up here so it isn't buried under the feature list.
-            if (!p.demo && !p.isPdf) {
+            // Save as PDF is built in; only a printer you added can go.
+            if (!p.isPdf) {
                 TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove this printer") }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -346,57 +348,5 @@ private fun SupportBadge(s: Support) {
     }
     Surface(color = bg, contentColor = fg, shape = CircleShape) {
         Text(s.label, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-// ───────────────────────── Features ─────────────────────────
-
-private val FeatureGroups = listOf(
-    "Input" to listOf(
-        "PDF" to true, "Photos & images (several at once)" to true, "Web pages (save as PDF first)" to false,
-        "Plain text / Markdown" to false, "Share sheet & PrintService" to false,
-    ),
-    "Connections" to listOf(
-        "Wi-Fi / LAN: add by address" to true, "Wi-Fi / LAN: automatic discovery (mDNS)" to false, "USB OTG: permission flow, bulk I/O" to false, "Bluetooth: RFCOMM / BLE" to false,
-    ),
-    "Languages" to listOf(
-        "IPP / PWG-Raster (Android & desktop)" to true, "JetDirect raw" to false, "ESC/POS" to false, "TSPL" to false,
-    ),
-    "Controls" to listOf(
-        "Paper, orientation, margins" to true,
-        "Fit / Fill / 100%, any number of pages per sheet, spacing" to true,
-        "Copies, page range, duplex" to true,
-        "Color, dithering, contrast, brightness" to true,
-        "Thermal density & cut" to true,
-        "Pre-flight compatibility hints" to true,
-        "Saved profiles, added printers and settings" to true,
-        "Live preview of every sheet" to true,
-        "Save as PDF (a printer in the list, same settings, then Export)" to true,
-    ),
-)
-
-@Composable
-fun FeaturesScreen() {
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(FeatureGroups, key = { it.first }) { (title, rows) ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    rows.forEach { (name, built) ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                if (built) "Built" else "Planned",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (built) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }

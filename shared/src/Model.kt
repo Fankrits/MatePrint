@@ -52,8 +52,6 @@ data class Printer(
     val protocol: Protocol,
     val caps: PrinterCapabilities,
     val ipp: IppExtras? = null,
-    /** Sample data that was never discovered; printing to it is refused. */
-    val demo: Boolean = false,
 ) {
     val isPdf get() = protocol == Protocol.Pdf
 }
@@ -131,39 +129,3 @@ data class PrintJobConfig(
 /** Config carries its own printerId, so a profile is just a named config. */
 @Serializable
 data class Profile(val name: String, val config: PrintJobConfig)
-
-// ponytail: demo printers so the UI has something to show; real ones are added by address.
-val DemoPrinters = listOf(
-    Printer(
-        "office", "Office laser", Transport.Wifi, "192.168.1.20:631", Protocol.Ipp,
-        PrinterCapabilities(
-            thermal = false, color = true, duplex = true, borderless = false, customMedia = false,
-            paper = listOf(Papers.A4, Papers.A5, Papers.Letter), dpi = listOf(300, 600),
-        ),
-        demo = true,
-    ),
-    Printer(
-        "photo", "Photo inkjet", Transport.Wifi, "192.168.1.31:631", Protocol.Ipp,
-        PrinterCapabilities(
-            thermal = false, color = true, duplex = false, borderless = true, customMedia = true,
-            paper = listOf(Papers.Photo, Papers.A4, Papers.A5), dpi = listOf(300, 600, 1200),
-        ),
-        demo = true,
-    ),
-    Printer(
-        "receipt", "Receipt 58 mm", Transport.Bluetooth, "00:11:22:33:44:55", Protocol.EscPos,
-        PrinterCapabilities(
-            thermal = true, color = false, duplex = false, borderless = true, customMedia = false,
-            paper = listOf(Papers.Roll58, Papers.Roll80), dpi = listOf(203),
-        ),
-        demo = true,
-    ),
-    Printer(
-        "label", "Label printer", Transport.Usb, "VID 0x0483 · PID 0x5740", Protocol.Tspl,
-        PrinterCapabilities(
-            thermal = true, color = false, duplex = false, borderless = true, customMedia = true,
-            paper = listOf(Papers.Label), dpi = listOf(203, 300),
-        ),
-        demo = true,
-    ),
-)

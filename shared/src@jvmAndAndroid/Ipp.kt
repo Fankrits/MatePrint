@@ -108,6 +108,8 @@ class IppLink : PrinterLink {
         }
     }
 
+    override suspend fun discover(): List<Found> = discoverIpp()
+
     override suspend fun probe(address: String): Probe = network(address) {
         val uri = ippUri(address)
         val resp = HttpIpp.send(uri, IppPacket.getPrinterAttributes(uri).build())
@@ -116,7 +118,6 @@ class IppLink : PrinterLink {
     }
 
     override suspend fun print(printer: Printer, doc: Doc, cfg: PrintJobConfig): String = network(printer.address) {
-        check(!printer.demo) { "${printer.name} is sample data. Add your real printer by its address." }
         val ipp = checkNotNull(printer.ipp) { "${printer.name} isn't an IPP printer." }
         // PWG-Raster streams one sheet at a time, so it comes first. A printer that only takes PDF gets the same sheets as a PDF.
         // ponytail: printers that take only Apple Raster (URF) or JPEG would need another encoder.

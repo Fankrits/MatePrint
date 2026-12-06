@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
 /** Everything that should survive closing the app. Null means "nothing saved yet, use the defaults". */
 @Serializable
 class Saved(
-    /** Printers the person added (never the sample ones). */
+    /** Printers the person added (not Save as PDF). */
     val printers: List<Printer> = emptyList(),
     val profiles: List<Profile>? = null,
     val config: PrintJobConfig? = null,

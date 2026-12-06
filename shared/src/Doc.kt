@@ -82,12 +82,13 @@ class Doc(
             }
     }
 
+    /** This document's pages followed by [other]'s, under this name. Closing it closes both. */
+    operator fun plus(other: Doc) = Doc(
+        name, sizes + other.sizes,
+        { i, dpi -> if (i < count) renderPage(i, dpi) else other.renderPage(i - count, dpi) },
+        { close(); other.close() },
+    )
+
     /** Frees whatever the document holds open (a PDF file handle). Don't use it afterwards. */
     fun close() = onClose()
-}
-
-/** Four square pages of procedural color, so there is something to preview and print before a file is picked. */
-val SampleDoc: Doc by lazy {
-    val pages = List(SAMPLE_PAGES) { PageImage(SAMPLE_SIZE, SAMPLE_SIZE, samplePhoto(SAMPLE_SIZE, it), 80f, 80f) }
-    Doc("Sample photo", pages.map { it.info }, { i, _ -> pages[i] })
 }

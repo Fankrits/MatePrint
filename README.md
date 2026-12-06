@@ -12,7 +12,9 @@ codebase, with a Compose Multiplatform UI in plain Material 3, built with the
   contrast, brightness, resolution and a page range.
 - **Many pages per sheet**: a draggable bar for 1 to 16, or **Custom** for any number up to 99, laid out in
   whichever grid makes them largest, with adjustable **spacing** between them.
-- **Print over IPP** (the protocol most network printers speak): add a printer by IP address or host name, its
+- **Add more files** to the open document with the + on the preview: their pages go after the current ones.
+- **Print over IPP** (the protocol most network printers speak): add a printer by picking it from the ones found on your
+  Wi-Fi (mDNS), or by IP address or host name. Its
   capabilities are read from the printer itself, and the job is sent as PWG-Raster (or as a PDF to a printer that only
   takes PDF). Settings the printer cannot honour are explained before you print. A printer you added can be removed from
   its Details sheet.
@@ -27,9 +29,9 @@ codebase, with a Compose Multiplatform UI in plain Material 3, built with the
   or JPEG is refused with a message saying so. No IPPS (TLS).
 - A saved PDF holds each sheet as a picture, so text in it can't be selected or searched, even when the source was a PDF.
   The whole file is built in memory, so one export is capped at 64 MB; export fewer pages or a lower resolution beyond that.
-- Printers are added by address: no automatic discovery (mDNS), and no USB or Bluetooth.
+- Discovery finds IPv4 `_ipp._tcp` printers only; others are added by address. No USB or Bluetooth.
 - No job status after sending: "Sent" means the printer accepted the job.
-- Web pages as a source (save the page as a PDF and open that), plain text, and the system share sheet.
+- Plain text and the system share sheet as sources. Web pages: save the page as a PDF and open that.
 - Automatic orientation picks one orientation for the whole job (whichever suits most of its pages); a document that mixes
   portrait and landscape pages prints some of them smaller. Choose Portrait or Landscape yourself to control that.
 - iOS has the UI but no printing, PDF reading or PDF writing yet. It cannot be built on every machine, and this

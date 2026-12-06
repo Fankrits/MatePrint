@@ -3,6 +3,8 @@
 
     <!-- Printers are reached over the network. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Without this lock many phones drop the multicast replies printers answer discovery with. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
 
     <!-- IPP printers on a home network speak plain http on whatever address the router handed out, so there is
          no fixed host to whitelist in a network security config. -->
@@ -19,12 +21,27 @@
         <!-- Rotating or resizing the window must not restart the activity: a print or export in progress would be cancelled. -->
         <activity
                 android:exported="true"
+                android:launchMode="singleTop"
                 android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
                 android:name=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
 
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- "Open with MatePrint" for a PDF or a photo, and MatePrint in the Share sheet. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/pdf"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/pdf"/>
+                <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
     </application>

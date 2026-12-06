@@ -74,7 +74,6 @@ class StoreTest {
                 formats = setOf("image/pwg-raster", "application/pdf"),
                 sheetBack = "rotated",
             ),
-            demo = false,
         )
         val usbPrinter = Printer(
             id = "p-usb",
@@ -92,7 +91,6 @@ class StoreTest {
                 dpi = listOf(203),
             ),
             ipp = null,
-            demo = true,
         )
         val fullConfig = PrintJobConfig(
             printerId = "p-ipp",

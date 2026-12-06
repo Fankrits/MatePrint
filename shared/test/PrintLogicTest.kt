@@ -89,8 +89,8 @@ class PrintLogicTest {
         val added = Printer("10.0.0.5", "Brother", Transport.Wifi, "10.0.0.5", Protocol.Ipp, office)
         val mine = Profile("Mine", PrintJobConfig(color = false))
         val vm = PrintViewModel(Saved(listOf(added), listOf(mine), PrintJobConfig(printerId = "10.0.0.5", pagesPerSheet = 9, pageRange = "2-3")))
-        assertEquals(listOf("10.0.0.5", "pdf"), vm.printers.take(2).map { it.id }) // yours first, then Save as PDF, then the samples
-        assertEquals(DemoPrinters.size + 2, vm.printers.size)
+        assertEquals(listOf("10.0.0.5", "pdf"), vm.printers.take(2).map { it.id }) // yours first, then Save as PDF
+        assertEquals(2, vm.printers.size)
         assertEquals(listOf(added), vm.saved().printers) // the built-in destinations are never stored
         assertEquals(listOf(mine), vm.profiles.toList())
         assertEquals(9, vm.config.pagesPerSheet)
@@ -123,36 +123,39 @@ class PrintLogicTest {
     }
 
     @Test
-    fun `a profile never moves you onto a sample printer, but does onto a real one`() {
+    fun `a profile moves you to its printer only while that printer exists`() {
         val added = Printer("10.0.0.5", "Brother", Transport.Wifi, "10.0.0.5", Protocol.Ipp, office)
-        val vm = PrintViewModel(Saved(listOf(added)))
+        val draft = Profile("Draft", PrintJobConfig(printerId = "10.0.0.5", color = false))
+        val vm = PrintViewModel(Saved(listOf(added), listOf(draft)))
         vm.config = vm.config.copy(printerId = PdfPrinter.id, pageRange = "2")
-        val sample = vm.profiles.first() // "A4 draft B&W", made for the sample Office laser
-        assertEquals("office", sample.config.printerId)
-        val applied = vm.settingsOf(sample)
-        assertEquals(PdfPrinter.id, applied.printerId) // stays where you are
-        assertEquals(false, applied.color) // but takes the settings
-        assertEquals("2", applied.pageRange) // and leaves the document's page range alone
+        val applied = vm.settingsOf(draft)
+        assertEquals("10.0.0.5", applied.printerId) // its printer is there, so it switches
+        assertEquals(false, applied.color) // and takes the settings
+        assertEquals("2", applied.pageRange) // but leaves the document's page range alone
 
         vm.config = applied
-        assertEquals(true, vm.settingsOf(sample) == vm.config) // so its chip shows as the active one
+        assertEquals(true, vm.settingsOf(draft) == vm.config) // so its chip shows as the active one
 
-        val mine = Profile("Mine", PrintJobConfig(printerId = "10.0.0.5", pagesPerSheet = 4))
-        assertEquals("10.0.0.5", vm.settingsOf(mine).printerId) // a real printer of yours does switch
+        vm.deselectProfile() // the chip's X
+        assertEquals(false, vm.settingsOf(draft) == vm.config) // no longer the active one
+        assertEquals("10.0.0.5", vm.config.printerId) // same printer
+        assertEquals("2", vm.config.pageRange) // same page range
+        assertEquals(true, vm.config.color) // settings back to the defaults
+        assertEquals(1, vm.profiles.size) // and nothing was deleted
+
         vm.removePrinter(added)
-        assertEquals(PdfPrinter.id, vm.settingsOf(mine).printerId) // unless it is gone
+        assertEquals(PdfPrinter.id, vm.settingsOf(draft).printerId) // once it is gone, the profile can't strand you on it
     }
 
     @Test
     fun `a printer you added can be removed, the built-in ones can't`() {
         val added = Printer("10.0.0.5", "Brother", Transport.Wifi, "10.0.0.5", Protocol.Ipp, office)
         val vm = PrintViewModel(Saved(listOf(added), config = PrintJobConfig(printerId = "10.0.0.5")))
-        vm.removePrinter(DemoPrinters.first())
         vm.removePrinter(PdfPrinter)
-        assertEquals(DemoPrinters.size + 2, vm.printers.size) // nothing built in went away
+        assertEquals(2, vm.printers.size) // Save as PDF stays
 
         vm.removePrinter(added)
-        assertEquals(DemoPrinters.size + 1, vm.printers.size)
+        assertEquals(1, vm.printers.size)
         assertEquals(PdfPrinter.id, vm.config.printerId) // it was the selected one, so Save as PDF takes over
         assertEquals(emptyList(), vm.saved().printers)
     }

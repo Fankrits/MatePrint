@@ -1,25 +1,17 @@
 package com.fankrits.mateprint
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetScaffoldState
-import androidx.compose.material3.rememberStandardBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,10 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.backhandler.BackHandler
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -46,11 +37,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fankrits.mateprint.resources.Res
 import com.fankrits.mateprint.resources.ic_add
 import com.fankrits.mateprint.resources.ic_arrow_back
-import com.fankrits.mateprint.resources.ic_description
-import com.fankrits.mateprint.resources.ic_home
-import com.fankrits.mateprint.resources.ic_info
-import com.fankrits.mateprint.resources.ic_print
-import com.fankrits.mateprint.resources.ic_settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -60,9 +46,6 @@ import org.jetbrains.compose.reload.DevelopmentEntryPoint
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
-/** Bottom space scrollable screens keep clear so the floating dock never covers content. */
-val DockInset = 104.dp
-
 @Composable
 fun MIcon(res: DrawableResource, description: String? = null, modifier: Modifier = Modifier) =
     Icon(painterResource(res), description, modifier)
@@ -71,33 +54,24 @@ fun MIcon(res: DrawableResource, description: String? = null, modifier: Modifier
 class PrintViewModel(saved: Saved? = Store.load()) : ViewModel() {
     var config by mutableStateOf(PrintJobConfig(printerId = PdfPrinter.id)) // the one destination that works with nothing set up
 
-    val profiles = mutableStateListOf(
-        Profile("A4 draft B&W", PrintJobConfig(printerId = "office", color = false)),
-        Profile(
-            "58 mm receipt, dithered",
-            PrintJobConfig(
-                printerId = "receipt", paper = Papers.Roll58, marginMode = MarginMode.None, color = false,
-                dither = Dither.Atkinson, dpi = 203,
-            ),
-        ),
-    )
+    val profiles = mutableStateListOf<Profile>()
 
-    /** Printers you added come first, then Save as PDF, then the samples. */
-    val printers = mutableStateListOf(PdfPrinter, *DemoPrinters.toTypedArray())
+    /** Printers you added come first, then Save as PDF. */
+    val printers = mutableStateListOf(PdfPrinter)
     val printer: Printer? get() = printers.find { it.id == config.printerId }
 
-    /** What gets printed. Starts as the sample; picking files replaces it. */
-    var doc by mutableStateOf(SampleDoc)
+    /** What gets printed; null until a file is opened. */
+    var doc by mutableStateOf<Doc?>(null)
         private set
 
     /** The job as it will really print right now: this document, these settings, this printer's limits. */
-    val job: Job get() = planJob(config, printer?.caps, doc)
+    val job: Job? get() = doc?.let { planJob(config, printer?.caps, it) }
 
     init {
         saved?.let {
             printers.addAll(0, it.printers)
             it.profiles?.let { p -> profiles.clear(); profiles.addAll(p) }
-            it.config?.let { c -> config = c.copy(pageRange = "") } // the sample is showing; a range typed last time was for another document
+            it.config?.let { c -> config = c.copy(pageRange = "") } // no document is open yet; a range typed last time was for another one
         }
         // A printer that was removed (or a settings file from another version) must not leave nothing selected.
         if (printers.none { it.id == config.printerId }) config = config.copy(printerId = printers.first().id)
@@ -107,35 +81,42 @@ class PrintViewModel(saved: Saved? = Store.load()) : ViewModel() {
         val old = doc
         doc = next
         config = config.copy(pageRange = "") // a range typed for the last document means nothing for this one
-        if (old !== SampleDoc) old.close()
+        old?.close()
     }
 
-    /** Opens [files] as the document. Throws a readable error, leaving the current document alone, if they can't be opened. */
-    suspend fun open(files: List<Picked>) {
+    /**
+     * Opens [files] as the document, or after its pages when [append] is set and a document is already open.
+     * Throws a readable error, leaving the current document alone, if they can't be opened.
+     */
+    suspend fun open(files: List<Picked>, append: Boolean = false) {
         check(!busy) { "Wait for the current job to finish." }
         busy = true
         try {
-            show(openDocument(files))
+            val next = openDocument(files)
+            doc.takeIf { append }?.let { doc = it + next } ?: show(next)
         } finally {
             busy = false
         }
     }
 
     /**
-     * The settings a profile asks for. It moves you to its printer only if that is a real one (or Save as PDF): sample printers
-     * can't print, so a profile must never strand you on one. The page range belongs to the document, not the profile.
+     * The settings a profile asks for. It moves you to its printer only if that one still exists: a profile
+     * must never strand you on a printer that was removed. The page range belongs to the document, not the profile.
      */
     fun settingsOf(p: Profile): PrintJobConfig {
-        val own = printers.firstOrNull { it.id == p.config.printerId && !it.demo }
+        val own = printers.firstOrNull { it.id == p.config.printerId }
         return p.config.copy(printerId = own?.id ?: config.printerId, pageRange = config.pageRange)
     }
 
-    /** What should survive closing the app: the printers you added (not the built-in ones), your profiles and the current settings. */
-    fun saved() = Saved(printers.filter { !it.demo && !it.isPdf }, profiles.toList(), config)
+    /** Un-applies the selected profile: back to a printer's plain defaults, keeping the printer and the page range. */
+    fun deselectProfile() { config = PrintJobConfig(printerId = config.printerId, pageRange = config.pageRange) }
 
-    /** Forgets a printer you added. Samples and Save as PDF stay; if it was selected, Save as PDF takes over. */
+    /** What should survive closing the app: the printers you added (not the built-in ones), your profiles and the current settings. */
+    fun saved() = Saved(printers.filter { !it.isPdf }, profiles.toList(), config)
+
+    /** Forgets a printer you added. Save as PDF stays; if it was selected, Save as PDF takes over. */
     fun removePrinter(p: Printer) {
-        if (p.demo || p.isPdf) return
+        if (p.isPdf) return
         printers.remove(p)
         if (config.printerId == p.id) config = config.copy(printerId = PdfPrinter.id)
     }
@@ -143,7 +124,7 @@ class PrintViewModel(saved: Saved? = Store.load()) : ViewModel() {
     /** The document as a PDF, laid out with the current settings. Throws a readable error where PDFs can't be written. */
     suspend fun exportPdf(): ByteArray {
         check(!busy) { "Wait for the current job to finish." }
-        val job = planJob(config, PdfCaps, doc) // the same plan the preview shows while Save as PDF is selected
+        val job = planJob(config, PdfCaps, checkNotNull(doc) { "Open a file first." }) // the same plan the preview shows while Save as PDF is selected
         busy = true
         try {
             return withContext(Dispatchers.Default) { renderPdf(job, job.cfg.dpi) } ?: error("Saving PDFs isn't available on this platform yet.")
@@ -157,6 +138,9 @@ class PrintViewModel(saved: Saved? = Store.load()) : ViewModel() {
     /** True while talking to a printer, so a second tap can't send the job twice. */
     var busy by mutableStateOf(false)
         private set
+
+    /** Printers found on the network that aren't in the list yet. */
+    suspend fun discover(): List<Found> = link?.discover().orEmpty().filter { f -> printers.none { it.id == f.address } }
 
     /** Asks the printer at [address] what it is and what it can do, then adds and selects it. */
     suspend fun addPrinter(address: String): Printer {
@@ -179,10 +163,11 @@ class PrintViewModel(saved: Saved? = Store.load()) : ViewModel() {
     suspend fun print(): String {
         val p = checkNotNull(printer) { "Pick a printer first." }
         val l = checkNotNull(link) { "Printing isn't available on this platform yet." }
+        val d = checkNotNull(doc) { "Open a file first." }
         check(!busy) { "Wait for the current job to finish." }
         busy = true
         try {
-            return l.print(p, doc, config)
+            return l.print(p, d, config)
         } finally {
             busy = false
         }
@@ -200,11 +185,10 @@ class PrintViewModel(saved: Saved? = Store.load()) : ViewModel() {
     fun back() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
 }
 
-enum class Dest(val title: String, val label: String, val icon: DrawableResource, val inDock: Boolean = true) {
-    Home("MatePrint", "Home", Res.drawable.ic_home),
-    Preview("Print preview", "Preview", Res.drawable.ic_description),
-    Printers("Printers", "Printers", Res.drawable.ic_print),
-    Features("Features", "Features", Res.drawable.ic_info, inDock = false), // reached from the info button on Home
+enum class Dest(val title: String) {
+    Home("MatePrint"),
+    Preview("Print preview"),
+    Printers("Printers"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
@@ -220,25 +204,42 @@ fun App() {
         var adding by remember { mutableStateOf(false) }
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
-        // ponytail: deprecated, but its replacement (rememberBottomSheetState) isn't in material3 1.12.0-alpha03 yet.
-        val sheetState = rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded, skipHiddenState = true)
+        val sheetState = rememberBottomSheetState(initialValue = SheetValue.PartiallyExpanded, enabledValues = setOf(SheetValue.PartiallyExpanded, SheetValue.Expanded))
         val sheet = rememberBottomSheetScaffoldState(sheetState)
         fun say(msg: String) { scope.launch { snackbar.showSnackbar(msg, duration = SnackbarDuration.Long) } }
 
+        // Set by the + on Preview, cleared by every pick from Home, so a cancelled picker can't leak into the next one.
+        var appending by remember { mutableStateOf(false) }
         val openFiles: (List<Picked>) -> Unit = { files ->
             if (files.isNotEmpty()) scope.launch {
-                runCatching { vm.open(files) }
-                    .onSuccess { go(Dest.Preview); say("Opened ${vm.doc.name} · ${vm.doc.count} ${if (vm.doc.count == 1) "page" else "pages"}") }
+                val before = vm.doc?.count ?: 0
+                runCatching { vm.open(files, appending) }
+                    .onSuccess {
+                        go(Dest.Preview)
+                        val d = checkNotNull(vm.doc)
+                        val pages = "${d.count} ${if (d.count == 1) "page" else "pages"}"
+                        say(if (appending) "Added ${d.count - before} · $pages in total" else "Opened ${d.name} · $pages")
+                    }
                     .onFailure { say(it.message ?: "Couldn't open that file.") }
             }
         }
+        LaunchedEffect(incoming) {
+            if (incoming.isNotEmpty()) { appending = false; openFiles(incoming); incoming = emptyList() }
+        }
         val pickImages = rememberFilePicker(PickKind.Image, ::say, openFiles)
         val pickDocuments = rememberFilePicker(PickKind.Document, ::say, openFiles)
+        fun pick(source: Source, append: Boolean) {
+            appending = append
+            when (source) {
+                Source.Photos -> pickImages()
+                Source.Documents -> pickDocuments()
+            }
+        }
         val saveFile = rememberFileSaver(::say) { name -> if (name != null) say("Saved $name") }
         fun exportPdf() {
             scope.launch {
                 runCatching { vm.exportPdf() }
-                    .onSuccess { saveFile(fileSafe(vm.doc.name) + ".pdf", it) }
+                    .onSuccess { saveFile(fileSafe(vm.doc?.name.orEmpty()) + ".pdf", it) }
                     .onFailure { say(it.message ?: "Couldn't create the PDF.") }
             }
         }
@@ -252,9 +253,9 @@ fun App() {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 840.dp // side panel instead of bottom sheet
             val sheetOpen = !wide && dest == Dest.Preview && sheetState.targetValue == SheetValue.Expanded
-            // ponytail: BackHandler is deprecated for NavigationEventHandler, which needs another artifact; swap when this needs more than back.
-            BackHandler(enabled = vm.backStack.size > 1) { vm.back() }
-            BackHandler(enabled = sheetOpen) { scope.launch { sheetState.partialExpand() } } // registered last, so it wins
+            NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = vm.backStack.size > 1) { vm.back() }
+            // Registered last, so it wins: back closes the open settings sheet before it leaves the screen.
+            NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = sheetOpen) { scope.launch { sheetState.partialExpand() } }
             Scaffold(
                 topBar = {
                     TopAppBar(
@@ -264,11 +265,14 @@ fun App() {
                         },
                         actions = {
                             when {
-                                dest == Dest.Home -> IconButton({ go(Dest.Features) }) { MIcon(Res.drawable.ic_info, "App features") }
                                 dest == Dest.Printers -> IconButton({ adding = true }) { MIcon(Res.drawable.ic_add, "Add printer") }
-                                dest == Dest.Preview && !wide -> IconButton({
-                                    scope.launch { if (sheetOpen) sheetState.partialExpand() else sheetState.expand() }
-                                }) { MIcon(Res.drawable.ic_settings, "Print settings") }
+                                dest == Dest.Preview -> Box {
+                                    var menu by remember { mutableStateOf(false) }
+                                    IconButton({ menu = true }) { MIcon(Res.drawable.ic_add, "Add more files") }
+                                    DropdownMenu(menu, { menu = false }) {
+                                        Source.entries.forEach { s -> DropdownMenuItem({ Text(s.title) }, { menu = false; pick(s, append = true) }) }
+                                    }
+                                }
                             }
                         },
                     )
@@ -276,35 +280,17 @@ fun App() {
             ) { pad ->
                 Box(Modifier.padding(pad).fillMaxSize()) {
                     when (dest) {
-                        Dest.Home -> HomeScreen(vm, { go(Dest.Printers) }, { go(Dest.Preview) }) {
-                            when (it) {
-                                Source.Photos -> pickImages()
-                                Source.Documents -> pickDocuments()
-                                Source.Web -> say("Web pages can't be printed yet. Save the page as a PDF, then open it under Documents.")
-                            }
-                        }
-                        Dest.Preview -> PreviewScreen(vm, sheet, wide, { go(Dest.Printers) }) {
+                        Dest.Home -> HomeScreen(vm, { go(Dest.Printers) }, { go(Dest.Preview) }) { pick(it, append = false) }
+                        Dest.Preview -> if (vm.doc != null) PreviewScreen(vm, sheet, wide, { go(Dest.Printers) }) {
                             // One button, two meanings: a printer prints, "Save as PDF" asks where to put the file.
                             if (vm.printer?.isPdf == true) exportPdf()
                             else scope.launch { say(runCatching { vm.print() }.getOrElse { it.message ?: "Printing failed." }) }
                         }
                         Dest.Printers -> PrintersScreen(vm) { inspected = it }
-                        Dest.Features -> FeaturesScreen()
                     }
-                    // Keep messages clear of whatever sits at the bottom: the dock on Home, the settings sheet on Preview.
-                    val snackbarLift = when {
-                        dest == Dest.Home -> DockInset - 8.dp
-                        dest == Dest.Preview && !wide -> SheetPeek + 8.dp
-                        else -> 0.dp
-                    }
+                    // Keep messages clear of the settings sheet on Preview.
+                    val snackbarLift = if (dest == Dest.Preview && !wide) SheetPeek + 8.dp else 0.dp
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = snackbarLift))
-                    // The dock is the home page's launcher; other screens use the back arrow instead.
-                    AnimatedVisibility(
-                        visible = dest == Dest.Home,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-                        enter = slideInVertically { it } + fadeIn(),
-                        exit = slideOutVertically { it } + fadeOut(),
-                    ) { Dock(dest, ::go) }
                 }
             }
         }
@@ -314,28 +300,6 @@ fun App() {
         if (adding) AddPrinterDialog(vm) { added ->
             adding = false
             added?.let { say("Added ${it.name}") }
-        }
-    }
-}
-
-/** M3 floating toolbar used as a dock: floats above the content instead of reserving a bar. Home only. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun Dock(current: Dest, onSelect: (Dest) -> Unit, modifier: Modifier = Modifier) {
-    HorizontalFloatingToolbar(expanded = true, modifier = modifier) {
-        Dest.entries.filter { it.inDock }.forEach { d ->
-            val selected = d == current
-            Column(
-                Modifier
-                    .clip(CircleShape)
-                    .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .selectable(selected, role = Role.Tab, onClick = { onSelect(d) })
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                MIcon(d.icon)
-                Text(d.label, style = MaterialTheme.typography.labelMedium)
-            }
         }
     }
 }

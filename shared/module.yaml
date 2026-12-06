@@ -5,7 +5,7 @@ product:
 dependencies:
   - $compose.runtime
   - $compose.foundation
-  - $compose.material3
+  - org.jetbrains.compose.material3:material3:1.13.0
   - $compose.ui
   - $compose.components.resources
   - $compose.preview
@@ -13,7 +13,7 @@ dependencies:
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
   - $libs.kmp.printer.esc.pos
-  - $libs.compose.backhandler
+  - $libs.navigationevent.compose
   - $libs.filekit.dialogs.compose
   - $kotlin.serialization.json
   - $libs.multiplatform.settings
@@ -25,6 +25,7 @@ aliases:
 dependencies@jvmAndAndroid:
   - $libs.jipp.core
   - $libs.jipp.pdl
+  - $libs.jmdns
 
 # Desktop renders PDFs with PDFBox; Android uses the platform's PdfRenderer.
 dependencies@jvm:
@@ -38,10 +39,21 @@ dependencies@android:
   - $compose.uiTooling
 
 settings:
+  android:
+    compileSdk:
+      apiLevel: 37
+      minorApiLevel: 1
+  jvm:
+    test:
+      freeJvmArgs: [--enable-native-access=ALL-UNNAMED] # Skiko loads its native library when tests decode images
   kotlin:
-    serialization: enabled
+    version: 2.5.0
+    serialization:
+      enabled: true
+      version: 1.13.0 # what Compose and the other libraries already pull in
   compose:
     enabled: true
+    version: 1.13.0
     resources:
       packageName: com.fankrits.mateprint.resources
       # Generate public accessors so other modules (and previews) can use Res.*
