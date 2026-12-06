@@ -10,8 +10,8 @@ codebase, with a Compose Multiplatform UI in plain Material 3, built with the
 - **Preview** every sheet as it will print, and change the settings underneath it: paper size, orientation, margins,
   Fit / Fill / 100%, fixed photo and ID sizes, position, copies, duplex, color or black and white (with dithering),
   contrast, brightness, resolution and a page range.
-- **Many pages per sheet**: 1, 2, 4, 8 or 16 with one tap, or **Custom** for any number up to 99, laid out in whichever
-  grid makes them largest, with adjustable **spacing** between them.
+- **Many pages per sheet**: a draggable bar for 1 to 16, or **Custom** for any number up to 99, laid out in
+  whichever grid makes them largest, with adjustable **spacing** between them.
 - **Print over IPP** (the protocol most network printers speak): add a printer by IP address or host name, its
   capabilities are read from the printer itself, and the job is sent as PWG-Raster (or as a PDF to a printer that only
   takes PDF). Settings the printer cannot honour are explained before you print. A printer you added can be removed from

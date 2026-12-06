@@ -34,6 +34,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -162,28 +163,24 @@ private fun <T> ChipChoice(label: String, options: List<T>, selected: T, name: (
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
         val chip: @Composable (T) -> Unit = { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(name(o)) }) }
-        // Long lists scroll sideways like the paper row; short ones wrap so every option stays visible.
+        // Long lists scroll sideways like the paper row (one row, never wrapping); short ones wrap so every option stays visible.
         if (scroll) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(options) { chip(it) } }
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { options.forEach { chip(it) } }
     }
 }
 
-private val PagesPresets = listOf(1, 2, 4, 8, 16)
+private const val PAGES_SLIDER_MAX = 16
 
-/** One tap for the counts that double, and Custom for any other number of pages, 1 to [MAX_PAGES_PER_SHEET]. */
-@OptIn(ExperimentalLayoutApi::class)
+/** A draggable bar like Contrast for 1 to [PAGES_SLIDER_MAX] pages, and Custom for a typed number up to [MAX_PAGES_PER_SHEET]. */
 @Composable
 private fun PagesPerSheet(value: Int, onChange: (Int) -> Unit) {
     var custom by remember { mutableStateOf(false) }
-    val showCustom = custom || value !in PagesPresets // a count that isn't a preset (a saved profile, say) opens in Custom
+    val showCustom = custom || value > PAGES_SLIDER_MAX // a bigger count (a saved profile, say) opens in Custom
     var text by remember(value) { mutableStateOf(value.toString()) } // what is typed, which may be empty or 0 on the way to a number
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Pages per sheet", style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PagesPresets.forEach { n ->
-                FilterChip(selected = !showCustom && n == value, onClick = { custom = false; onChange(n) }, label = { Text("$n") })
-            }
-            FilterChip(selected = showCustom, onClick = { custom = true }, label = { Text("Custom") })
+        LabeledSlider("Pages per sheet", value.coerceAtMost(PAGES_SLIDER_MAX).toFloat(), 1f..PAGES_SLIDER_MAX.toFloat(), "$value", steps = PAGES_SLIDER_MAX - 2) {
+            custom = false
+            onChange(it.roundToInt())
         }
         if (showCustom) {
             OutlinedTextField(
@@ -192,13 +189,15 @@ private fun PagesPerSheet(value: Int, onChange: (Int) -> Unit) {
                     text = typed.filter { it.isDigit() }.take(2)
                     text.toIntOrNull()?.takeIf { it in 1..MAX_PAGES_PER_SHEET }?.let(onChange) // an empty or 0 field changes nothing yet
                 },
-                label = { Text("Number of pages") },
+                label = { Text("Custom number of pages") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 isError = text.toIntOrNull()?.let { it in 1..MAX_PAGES_PER_SHEET } != true,
                 supportingText = { Text("1 to $MAX_PAGES_PER_SHEET on one sheet") },
                 modifier = Modifier.fillMaxWidth(),
             )
+        } else {
+            TextButton(onClick = { custom = true }) { Text("Custom") }
         }
     }
 }
