@@ -10,3 +10,8 @@ xcuserdata
 /.codex/config.toml
 /.agents/mcp_config.json
 /.opencode/opencode.json
+
+# Android signing material must never be committed
+*.jks
+*.keystore
+keystore.properties

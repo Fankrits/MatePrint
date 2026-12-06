@@ -11,3 +11,5 @@ settings:
   android:
     applicationId: com.fankrits.mateprint
     namespace: com.fankrits.mateprint
+    versionName: 0.1.1
+    versionCode: 1
