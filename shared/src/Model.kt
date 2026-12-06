@@ -1,11 +1,16 @@
 package com.fankrits.mateprint
 
-enum class Transport(val label: String) { Wifi("Wi-Fi / LAN"), Usb("USB OTG"), Bluetooth("Bluetooth") }
+import kotlinx.serialization.Serializable
 
+@Serializable
+enum class Transport(val label: String) { Wifi("Wi-Fi / LAN"), Usb("USB OTG"), Bluetooth("Bluetooth"), File("This device") }
+
+@Serializable
 enum class Protocol(val label: String) {
-    Ipp("IPP / PWG-Raster"), JetDirect("JetDirect raw"), EscPos("ESC/POS"), Tspl("TSPL")
+    Ipp("IPP / PWG-Raster"), JetDirect("JetDirect raw"), EscPos("ESC/POS"), Tspl("TSPL"), Pdf("PDF file")
 }
 
+@Serializable
 data class PaperSize(val name: String, val widthMm: Float, val heightMm: Float)
 
 object Papers {
@@ -20,6 +25,7 @@ object Papers {
 }
 
 /** What the printer itself does. Anything not listed here is an app-side transform or a fallback. */
+@Serializable
 data class PrinterCapabilities(
     val thermal: Boolean,
     val color: Boolean,
@@ -28,11 +34,15 @@ data class PrinterCapabilities(
     val customMedia: Boolean,
     val paper: List<PaperSize>,
     val dpi: List<Int>,
+    /** Writes a file instead of printing on paper, so duplex and copies mean nothing. */
+    val file: Boolean = false,
 )
 
 /** What only an IPP printer tells us: its own names for our paper sizes, the formats it accepts, how it flips duplex. */
+@Serializable
 data class IppExtras(val media: Map<PaperSize, String>, val formats: Set<String>, val sheetBack: String = "normal")
 
+@Serializable
 data class Printer(
     val id: String,
     val name: String,
@@ -44,13 +54,19 @@ data class Printer(
     val ipp: IppExtras? = null,
     /** Sample data that was never discovered; printing to it is refused. */
     val demo: Boolean = false,
-)
+) {
+    val isPdf get() = protocol == Protocol.Pdf
+}
 
+@Serializable
 enum class Orientation(val label: String) { Auto("Auto"), Portrait("Portrait"), Landscape("Landscape") }
+@Serializable
 enum class MarginMode(val label: String) { Default("Default"), None("None"), Custom("Custom") }
+@Serializable
 enum class Scaling(val label: String) { Fit("Fit"), Fill("Fill"), Actual("100%") }
 
 /** Printed size of the image on the sheet. Auto and FullPage have no fixed size; the rest are photo / ID sizes. */
+@Serializable
 data class ImageSize(val name: String, val widthMm: Float = 0f, val heightMm: Float = 0f) {
     val fixed get() = widthMm > 0f
 }
@@ -68,6 +84,7 @@ object ImageSizes {
 }
 
 /** Where the image sits in its cell when it doesn't fill it. x / y: 0 = left / top, 1 = right / bottom. */
+@Serializable
 enum class Position(val label: String, val x: Float, val y: Float) {
     TopLeft("Top left", 0f, 0f), Top("Top", .5f, 0f), TopRight("Top right", 1f, 0f),
     Left("Left", 0f, .5f), Center("Center", .5f, .5f), Right("Right", 1f, .5f),
@@ -75,13 +92,17 @@ enum class Position(val label: String, val x: Float, val y: Float) {
 }
 
 /** Grayscale = no halftoning (page printers do their own). The rest produce 1-bit output. */
+@Serializable
 enum class Dither(val label: String) {
     Grayscale("Grayscale"), Threshold("Threshold"), FloydSteinberg("Floyd–Steinberg"), Atkinson("Atkinson")
 }
 
+/** The most images the settings let you put on one sheet: past this they would be too small to see anyway. */
+const val MAX_PAGES_PER_SHEET = 99
+
 /** Single source of truth: the preview and (later) the encoders both read exactly this. */
+@Serializable
 data class PrintJobConfig(
-    val documentName: String = "Sample photo",
     val printerId: String? = null,
     val paper: PaperSize = Papers.A4,
     val orientation: Orientation = Orientation.Auto,
@@ -90,7 +111,10 @@ data class PrintJobConfig(
     val scaling: Scaling = Scaling.Fit,
     val imageSize: ImageSize = ImageSizes.Auto,
     val position: Position = Position.Center,
+    /** Images on one sheet: any count from 1 up (the settings offer up to [MAX_PAGES_PER_SHEET]). The grid is chosen to suit the sheet. */
     val pagesPerSheet: Int = 1,
+    /** Space between neighbouring images when more than one share a sheet. */
+    val gapMm: Float = 4f,
     val pageRange: String = "",
     val copies: Int = 1,
     val duplex: Boolean = false,
@@ -105,6 +129,7 @@ data class PrintJobConfig(
 )
 
 /** Config carries its own printerId, so a profile is just a named config. */
+@Serializable
 data class Profile(val name: String, val config: PrintJobConfig)
 
 // ponytail: demo printers so the UI has something to show; real ones are added by address.

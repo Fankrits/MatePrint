@@ -102,7 +102,7 @@ class IppTest {
             val link = IppLink()
             val probe = link.probe(fake.address)
             val printer = Printer("t", probe.name, Transport.Wifi, fake.address, Protocol.Ipp, probe.caps, probe.ipp)
-            val msg = link.print(printer, PrintJobConfig(printerId = "t", copies = 2, duplex = true, color = false, dpi = 72))
+            val msg = link.print(printer, SampleDoc, PrintJobConfig(printerId = "t", copies = 2, duplex = true, color = false, dpi = 72))
 
             assertEquals("Sent to Fake LaserJet as job #7", msg)
             val job = fake.job!!
@@ -112,6 +112,7 @@ class IppTest {
             assertEquals("iso_a4_210x297mm", job.getValue(Tag.jobAttributes, Types.media)?.asString())
             assertEquals("image/pwg-raster", job.getValue(Tag.operationAttributes, Types.documentFormat))
             assertEquals("MatePrint", job.getValue(Tag.operationAttributes, Types.requestingUserName)?.asString())
+            assertEquals(SampleDoc.name, job.getValue(Tag.operationAttributes, Types.jobName)?.asString()) // the printer's queue shows what is printing
 
             val pages = PwgReader(ByteArrayInputStream(fake.body)).readDocument().toList()
             assertEquals(4, pages.size) // the sample document has 4 pages, 1 per sheet
@@ -120,16 +121,50 @@ class IppTest {
     }
 
     @Test
-    fun `says why it won't print instead of failing quietly`() = runBlocking {
-        val link = IppLink()
-        val sample = assertFailsWith<IllegalStateException> { link.print(DemoPrinters.first(), PrintJobConfig()) }
-        assertTrue("sample data" in sample.message!!)
-
-        FakeIppPrinter(formats = listOf("application/pdf")).use { fake ->
+    fun `pages per sheet and the page range decide how many sheets are sent`() = runBlocking {
+        FakeIppPrinter().use { fake ->
+            val link = IppLink()
             val probe = link.probe(fake.address)
             val printer = Printer("t", probe.name, Transport.Wifi, fake.address, Protocol.Ipp, probe.caps, probe.ipp)
-            val e = assertFailsWith<IllegalStateException> { link.print(printer, PrintJobConfig(dpi = 72)) }
-            assertTrue("PWG-Raster" in e.message!! && "application/pdf" in e.message!!)
+            link.print(printer, SampleDoc, PrintJobConfig(printerId = "t", pagesPerSheet = 2, pageRange = "1-3", color = false, dpi = 72))
+            // Pages 1 to 3, two to a sheet: a full sheet and a half one.
+            assertEquals(2, PwgReader(ByteArrayInputStream(fake.body)).readDocument().toList().size)
+
+            link.print(printer, SampleDoc, PrintJobConfig(printerId = "t", pagesPerSheet = 9, gapMm = 10f, color = false, dpi = 72))
+            assertEquals(1, PwgReader(ByteArrayInputStream(fake.body)).readDocument().toList().size) // all four fit on one
+        }
+    }
+
+    @Test
+    fun `a printer that takes only PDF is sent the sheets as a PDF`() = runBlocking {
+        FakeIppPrinter(formats = listOf("application/pdf")).use { fake ->
+            val link = IppLink()
+            val probe = link.probe(fake.address)
+            val printer = Printer("t", probe.name, Transport.Wifi, fake.address, Protocol.Ipp, probe.caps, probe.ipp)
+            val msg = link.print(printer, SampleDoc, PrintJobConfig(printerId = "t", pagesPerSheet = 2, copies = 2, color = false, dpi = 72))
+
+            assertEquals("Sent to Fake LaserJet as job #7", msg)
+            val job = fake.job!!
+            assertEquals("application/pdf", job.getValue(Tag.operationAttributes, Types.documentFormat))
+            assertEquals(2, job.getValue(Tag.jobAttributes, Types.copies))
+            assertEquals("%PDF-", fake.body.decodeToString(0, 5))
+            val pdf = openPdf(fake.body)
+            assertEquals(2, pdf.sizes.size) // four pages, two to a sheet
+            pdf.close()
+        }
+    }
+
+    @Test
+    fun `says why it won't print instead of failing quietly`() = runBlocking {
+        val link = IppLink()
+        val sample = assertFailsWith<IllegalStateException> { link.print(DemoPrinters.first(), SampleDoc, PrintJobConfig()) }
+        assertTrue("sample data" in sample.message!!)
+
+        FakeIppPrinter(formats = listOf("image/urf", "image/jpeg")).use { fake -> // AirPrint only
+            val probe = link.probe(fake.address)
+            val printer = Printer("t", probe.name, Transport.Wifi, fake.address, Protocol.Ipp, probe.caps, probe.ipp)
+            val e = assertFailsWith<IllegalStateException> { link.print(printer, SampleDoc, PrintJobConfig(dpi = 72)) }
+            assertTrue("PWG-Raster" in e.message!! && "PDF" in e.message!! && "image/urf" in e.message!!)
         }
 
         val gone = assertFailsWith<IllegalStateException> { link.probe("127.0.0.1:1") } // nothing listens on port 1

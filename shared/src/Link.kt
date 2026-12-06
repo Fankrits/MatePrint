@@ -8,8 +8,8 @@ interface PrinterLink {
     /** Asks the printer at [address] who it is and what it can do. Throws with a readable message if it can't be reached. */
     suspend fun probe(address: String): Probe
 
-    /** Sends [cfg] to [printer]. Returns a short message for the user; throws with a readable one on failure. */
-    suspend fun print(printer: Printer, cfg: PrintJobConfig): String
+    /** Sends [doc], laid out as [cfg] says, to [printer]. Returns a short message for the user; throws with a readable one on failure. */
+    suspend fun print(printer: Printer, doc: Doc, cfg: PrintJobConfig): String
 }
 
 /** null where no transport exists yet (iOS). */

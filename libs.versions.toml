@@ -5,6 +5,9 @@ androidx-lifecycle = "2.11.0"
 kotlinx-coroutines = "1.11.0"
 kmp-printer = "3.0.0"
 jipp = "0.7.18"
+filekit = "0.17.1"
+pdfbox = "3.0.8"
+multiplatform-settings = "1.3.0"
 # Must match the Compose Multiplatform version the toolchain uses (no $compose.* shortcut exists for it).
 compose-backhandler = "1.12.1"
 
@@ -18,3 +21,6 @@ kmp-printer-esc-pos = { module = "io.github.ringga-dev:kmp_printer-esc_pos", ver
 compose-backhandler = { module = "org.jetbrains.compose.ui:ui-backhandler", version.ref = "compose-backhandler" }
 jipp-core = { module = "com.hp.jipp:jipp-core", version.ref = "jipp" }
 jipp-pdl = { module = "com.hp.jipp:jipp-pdl", version.ref = "jipp" }
+filekit-dialogs-compose = { module = "io.github.vinceglb:filekit-dialogs-compose", version.ref = "filekit" }
+pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+multiplatform-settings = { module = "com.russhwolf:multiplatform-settings-no-arg", version.ref = "multiplatform-settings" }

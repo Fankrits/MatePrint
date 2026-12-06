@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
@@ -35,9 +36,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fankrits.mateprint.resources.Res
@@ -59,6 +65,7 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
     val printer = vm.printer
     val caps = printer?.caps
     val eff = cfg.effectiveFor(caps)
+    val file = caps?.file == true // Save as PDF: no duplex unit, no copies
     fun edit(f: PrintJobConfig.() -> PrintJobConfig) { vm.config = vm.config.f() }
 
     Column(
@@ -68,8 +75,8 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(vm.profiles) { p ->
                 InputChip(
-                    selected = p.config == cfg,
-                    onClick = { vm.config = p.config },
+                    selected = vm.settingsOf(p) == cfg,
+                    onClick = { vm.config = vm.settingsOf(p) },
                     label = { Text(p.name) },
                     trailingIcon = {
                         Icon(painterResource(Res.drawable.ic_close), "Delete profile", Modifier.size(InputChipDefaults.IconSize).clickable { vm.profiles.remove(p) })
@@ -98,19 +105,22 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
                 ToggleButton(cfg.color, { edit { copy(color = true) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()) { Text("Color") }
                 ToggleButton(!cfg.color, { edit { copy(color = false) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()) { Text("B&W") }
             }
-            ToggleButton(cfg.duplex, { edit { copy(duplex = it) } }, Modifier.weight(1f)) { Text("Duplex") }
+            if (!file) ToggleButton(cfg.duplex, { edit { copy(duplex = it) } }, Modifier.weight(1f)) { Text("Duplex") }
         }
 
         HorizontalDivider()
 
         Heading("Layout")
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!file) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Copies", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             FilledTonalIconButton(onClick = { edit { copy(copies = copies - 1) } }, enabled = cfg.copies > 1) { MIcon(Res.drawable.ic_remove, "Fewer copies") }
             Text("${cfg.copies}", Modifier.widthIn(min = 44.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             FilledTonalIconButton(onClick = { edit { copy(copies = copies + 1) } }, enabled = cfg.copies < 99) { MIcon(Res.drawable.ic_add, "More copies") }
         }
-        SegmentedChoice("Pages per sheet", listOf(1, 2, 4), cfg.pagesPerSheet, { "$it" }) { edit { copy(pagesPerSheet = it) } }
+        PagesPerSheet(cfg.pagesPerSheet) { edit { copy(pagesPerSheet = it) } }
+        if (cfg.pagesPerSheet > 1) {
+            LabeledSlider("Spacing", cfg.gapMm, 0f..20f, "${cfg.gapMm.roundToInt()} mm") { edit { copy(gapMm = it.roundToInt().toFloat()) } }
+        }
         ChipChoice("Image size", ImageSizes.all, cfg.imageSize, { it.name }, scroll = true) { edit { copy(imageSize = it) } }
         SegmentedChoice("Scaling", Scaling.entries, cfg.scaling, { it.label }) { edit { copy(scaling = it) } }
         SegmentedChoice("Orientation", Orientation.entries, cfg.orientation, { it.label }) { edit { copy(orientation = it) } }
@@ -129,7 +139,7 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
         )
 
         Heading("Quality")
-        ChipChoice("Resolution", listOf(203, 300, 600, 1200), cfg.dpi, { "$it dpi" }) { edit { copy(dpi = it) } }
+        ChipChoice("Resolution", caps?.dpi ?: listOf(203, 300, 600, 1200), eff.dpi, { "$it dpi" }) { edit { copy(dpi = it) } }
         if (!eff.color) ChipChoice("Dithering", Dither.entries, cfg.dither, { it.label }) { edit { copy(dither = it) } }
         LabeledSlider("Contrast", cfg.contrast.toFloat(), -100f..100f, "${cfg.contrast}") { edit { copy(contrast = it.roundToInt()) } }
         LabeledSlider("Brightness", cfg.brightness.toFloat(), -100f..100f, "${cfg.brightness}") { edit { copy(brightness = it.roundToInt()) } }
@@ -155,6 +165,41 @@ private fun <T> ChipChoice(label: String, options: List<T>, selected: T, name: (
         // Long lists scroll sideways like the paper row; short ones wrap so every option stays visible.
         if (scroll) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(options) { chip(it) } }
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { options.forEach { chip(it) } }
+    }
+}
+
+private val PagesPresets = listOf(1, 2, 4, 8, 16)
+
+/** One tap for the counts that double, and Custom for any other number of pages, 1 to [MAX_PAGES_PER_SHEET]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PagesPerSheet(value: Int, onChange: (Int) -> Unit) {
+    var custom by remember { mutableStateOf(false) }
+    val showCustom = custom || value !in PagesPresets // a count that isn't a preset (a saved profile, say) opens in Custom
+    var text by remember(value) { mutableStateOf(value.toString()) } // what is typed, which may be empty or 0 on the way to a number
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Pages per sheet", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PagesPresets.forEach { n ->
+                FilterChip(selected = !showCustom && n == value, onClick = { custom = false; onChange(n) }, label = { Text("$n") })
+            }
+            FilterChip(selected = showCustom, onClick = { custom = true }, label = { Text("Custom") })
+        }
+        if (showCustom) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { typed ->
+                    text = typed.filter { it.isDigit() }.take(2)
+                    text.toIntOrNull()?.takeIf { it in 1..MAX_PAGES_PER_SHEET }?.let(onChange) // an empty or 0 field changes nothing yet
+                },
+                label = { Text("Number of pages") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = text.toIntOrNull()?.let { it in 1..MAX_PAGES_PER_SHEET } != true,
+                supportingText = { Text("1 to $MAX_PAGES_PER_SHEET on one sheet") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 

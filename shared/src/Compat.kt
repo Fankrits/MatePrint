@@ -32,24 +32,28 @@ fun PrintJobConfig.summary(): String = buildString {
 }
 
 /** One line per setting the printer can't honour, saying what will happen instead. */
-fun preflightHints(cfg: PrintJobConfig, caps: PrinterCapabilities?): List<String> {
+fun preflightHints(cfg: PrintJobConfig, caps: PrinterCapabilities?, doc: Doc): List<String> {
     if (caps == null) return emptyList()
-    val e = cfg.effectiveFor(caps)
+    val job = planJob(cfg, caps, doc)
+    val e = job.cfg
     return buildList {
         if (cfg.color && !e.color) {
             add(if (caps.thermal) "Thermal printers print one color — output becomes black & white." else "This printer is monochrome — color is converted to grayscale.")
         }
-        if (cfg.duplex && !e.duplex) add("No duplex unit — prints single-sided.")
+        if (cfg.duplex && !e.duplex && !caps.file) add("No duplex unit — prints single-sided.")
         // Full page is edge to edge too, so both settings fall back for the same reason.
         if (cfg.marginMode != e.marginMode || cfg.imageSize != e.imageSize) add("Borderless isn't supported — the printer's default margins apply.")
         if (cfg.paper != e.paper) add("${cfg.paper.name} isn't offered by this printer — it will print on ${e.paper.name}.")
         if (e.imageSize.fixed) {
-            val (cw, ch) = cellMm(e)
+            val (cw, ch) = cellMm(e, job.sizes.firstOrNull())
             val (w, h) = e.imageSize.orientedTo(cw, ch)
             if (w > cw + 0.5f || h > ch + 0.5f) add("${e.imageSize.name} doesn't fit on ${e.paper.name} — it will be scaled down to fit.")
         }
         if (cfg.dpi != e.dpi) add("${cfg.dpi} dpi isn't supported — using ${e.dpi} dpi.")
         if (cfg.dither != e.dither) add("Thermal heads are 1-bit — grayscale is dithered with Floyd–Steinberg.")
+        if (cfg.pageRange.isNotBlank() && parsePageRange(cfg.pageRange, doc.count) == null) {
+            add("\"${cfg.pageRange.trim()}\" doesn't match any of this document's ${doc.count} pages — every page will print.")
+        }
     }
 }
 
@@ -58,7 +62,7 @@ fun featureRows(c: PrinterCapabilities): List<FeatureRow> = buildList {
     fun hw(name: String, on: Boolean, yes: String, no: String) =
         add(FeatureRow(name, if (on) Support.Native else Support.Unsupported, if (on) yes else no))
     hw("Color", c.color, "Full-color output", "Converted to black & white")
-    hw("Duplex", c.duplex, "Two-sided printing", "Prints single-sided")
+    if (!c.file) hw("Duplex", c.duplex, "Two-sided printing", "Prints single-sided")
     hw("Borderless", c.borderless, "Edge-to-edge output", "Default margins apply")
     hw("Custom media size", c.customMedia, "Any size within printer limits", "Listed sizes only")
     add(FeatureRow("Resolution", Support.Native, c.dpi.joinToString(" / ") + " dpi"))
@@ -66,5 +70,5 @@ fun featureRows(c: PrinterCapabilities): List<FeatureRow> = buildList {
     add(FeatureRow("Monochrome dithering", Support.AppSide, if (c.thermal) "Required — thermal heads are 1-bit" else "Optional — rasterized by the app"))
     add(FeatureRow("Fit / Fill / 100% scaling", Support.AppSide, "Applied while rasterizing"))
     add(FeatureRow("Image size & position", Support.AppSide, "Sized and placed on the sheet by the app"))
-    add(FeatureRow("Pages per sheet", Support.AppSide, "N-up layout composed by the app"))
+    add(FeatureRow("Pages per sheet & spacing", Support.AppSide, "Any number per sheet, laid out in a grid by the app"))
 }

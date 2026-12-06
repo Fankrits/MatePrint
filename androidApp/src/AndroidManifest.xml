@@ -6,16 +6,20 @@
 
     <!-- IPP printers on a home network speak plain http on whatever address the router handed out, so there is
          no fixed host to whitelist in a network security config. -->
+    <!-- allowBackup is off: the printers you add are addresses on this network, and restoring them onto another
+         phone would only leave entries that lead nowhere. -->
     <application
             android:usesCleartextTraffic="true"
-            android:allowBackup="true"
+            android:allowBackup="false"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_round"
             android:supportsRtl="true"
             android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- Rotating or resizing the window must not restart the activity: a print or export in progress would be cancelled. -->
         <activity
                 android:exported="true"
+                android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
                 android:name=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

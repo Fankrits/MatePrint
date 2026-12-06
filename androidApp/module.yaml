@@ -11,5 +11,8 @@ settings:
   android:
     applicationId: com.fankrits.mateprint
     namespace: com.fankrits.mateprint
-    versionName: 0.1.1
-    versionCode: 1
+    # Local-network access is implicit up to API 36. Targeting 37 makes it a runtime permission (ACCESS_LOCAL_NETWORK),
+    # which this app would have to request before reaching any printer: https://developer.android.com/privacy-and-security/local-network-permission
+    targetSdk: 36
+    versionName: 0.2.0
+    versionCode: 2

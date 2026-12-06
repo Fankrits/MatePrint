@@ -51,7 +51,11 @@ import com.fankrits.mateprint.resources.ic_home
 import com.fankrits.mateprint.resources.ic_info
 import com.fankrits.mateprint.resources.ic_print
 import com.fankrits.mateprint.resources.ic_settings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -64,10 +68,9 @@ fun MIcon(res: DrawableResource, description: String? = null, modifier: Modifier
     Icon(painterResource(res), description, modifier)
 
 /** Survives Android configuration changes. Holds the one PrintJobConfig everything else reads. */
-class PrintViewModel : ViewModel() {
-    var config by mutableStateOf(PrintJobConfig(printerId = DemoPrinters.first().id))
+class PrintViewModel(saved: Saved? = Store.load()) : ViewModel() {
+    var config by mutableStateOf(PrintJobConfig(printerId = PdfPrinter.id)) // the one destination that works with nothing set up
 
-    // ponytail: in-memory only, persist with DataStore when profiles should survive a restart.
     val profiles = mutableStateListOf(
         Profile("A4 draft B&W", PrintJobConfig(printerId = "office", color = false)),
         Profile(
@@ -79,11 +82,76 @@ class PrintViewModel : ViewModel() {
         ),
     )
 
-    /** Printers you added come first; the samples stay below them. */
-    val printers = mutableStateListOf(*DemoPrinters.toTypedArray())
+    /** Printers you added come first, then Save as PDF, then the samples. */
+    val printers = mutableStateListOf(PdfPrinter, *DemoPrinters.toTypedArray())
     val printer: Printer? get() = printers.find { it.id == config.printerId }
 
-    // ponytail: added printers live in memory only. Persist them (DataStore) with the profiles.
+    /** What gets printed. Starts as the sample; picking files replaces it. */
+    var doc by mutableStateOf(SampleDoc)
+        private set
+
+    /** The job as it will really print right now: this document, these settings, this printer's limits. */
+    val job: Job get() = planJob(config, printer?.caps, doc)
+
+    init {
+        saved?.let {
+            printers.addAll(0, it.printers)
+            it.profiles?.let { p -> profiles.clear(); profiles.addAll(p) }
+            it.config?.let { c -> config = c.copy(pageRange = "") } // the sample is showing; a range typed last time was for another document
+        }
+        // A printer that was removed (or a settings file from another version) must not leave nothing selected.
+        if (printers.none { it.id == config.printerId }) config = config.copy(printerId = printers.first().id)
+    }
+
+    private fun show(next: Doc) {
+        val old = doc
+        doc = next
+        config = config.copy(pageRange = "") // a range typed for the last document means nothing for this one
+        if (old !== SampleDoc) old.close()
+    }
+
+    /** Opens [files] as the document. Throws a readable error, leaving the current document alone, if they can't be opened. */
+    suspend fun open(files: List<Picked>) {
+        check(!busy) { "Wait for the current job to finish." }
+        busy = true
+        try {
+            show(openDocument(files))
+        } finally {
+            busy = false
+        }
+    }
+
+    /**
+     * The settings a profile asks for. It moves you to its printer only if that is a real one (or Save as PDF): sample printers
+     * can't print, so a profile must never strand you on one. The page range belongs to the document, not the profile.
+     */
+    fun settingsOf(p: Profile): PrintJobConfig {
+        val own = printers.firstOrNull { it.id == p.config.printerId && !it.demo }
+        return p.config.copy(printerId = own?.id ?: config.printerId, pageRange = config.pageRange)
+    }
+
+    /** What should survive closing the app: the printers you added (not the built-in ones), your profiles and the current settings. */
+    fun saved() = Saved(printers.filter { !it.demo && !it.isPdf }, profiles.toList(), config)
+
+    /** Forgets a printer you added. Samples and Save as PDF stay; if it was selected, Save as PDF takes over. */
+    fun removePrinter(p: Printer) {
+        if (p.demo || p.isPdf) return
+        printers.remove(p)
+        if (config.printerId == p.id) config = config.copy(printerId = PdfPrinter.id)
+    }
+
+    /** The document as a PDF, laid out with the current settings. Throws a readable error where PDFs can't be written. */
+    suspend fun exportPdf(): ByteArray {
+        check(!busy) { "Wait for the current job to finish." }
+        val job = planJob(config, PdfCaps, doc) // the same plan the preview shows while Save as PDF is selected
+        busy = true
+        try {
+            return withContext(Dispatchers.Default) { renderPdf(job, job.cfg.dpi) } ?: error("Saving PDFs isn't available on this platform yet.")
+        } finally {
+            busy = false
+        }
+    }
+
     private val link = platformPrinterLink()
 
     /** True while talking to a printer, so a second tap can't send the job twice. */
@@ -111,9 +179,10 @@ class PrintViewModel : ViewModel() {
     suspend fun print(): String {
         val p = checkNotNull(printer) { "Pick a printer first." }
         val l = checkNotNull(link) { "Printing isn't available on this platform yet." }
+        check(!busy) { "Wait for the current job to finish." }
         busy = true
         try {
-            return l.print(p, config)
+            return l.print(p, doc, config)
         } finally {
             busy = false
         }
@@ -156,6 +225,30 @@ fun App() {
         val sheet = rememberBottomSheetScaffoldState(sheetState)
         fun say(msg: String) { scope.launch { snackbar.showSnackbar(msg, duration = SnackbarDuration.Long) } }
 
+        val openFiles: (List<Picked>) -> Unit = { files ->
+            if (files.isNotEmpty()) scope.launch {
+                runCatching { vm.open(files) }
+                    .onSuccess { go(Dest.Preview); say("Opened ${vm.doc.name} · ${vm.doc.count} ${if (vm.doc.count == 1) "page" else "pages"}") }
+                    .onFailure { say(it.message ?: "Couldn't open that file.") }
+            }
+        }
+        val pickImages = rememberFilePicker(PickKind.Image, ::say, openFiles)
+        val pickDocuments = rememberFilePicker(PickKind.Document, ::say, openFiles)
+        val saveFile = rememberFileSaver(::say) { name -> if (name != null) say("Saved $name") }
+        fun exportPdf() {
+            scope.launch {
+                runCatching { vm.exportPdf() }
+                    .onSuccess { saveFile(fileSafe(vm.doc.name) + ".pdf", it) }
+                    .onFailure { say(it.message ?: "Couldn't create the PDF.") }
+            }
+        }
+
+        // What was added or chosen survives closing the app.
+        LaunchedEffect(vm) {
+            snapshotFlow { vm.saved() }
+                .collectLatest { saved -> delay(500); withContext(Dispatchers.Default) { Store.save(saved) } } // wait out a slider drag
+        }
+
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 840.dp // side panel instead of bottom sheet
             val sheetOpen = !wide && dest == Dest.Preview && sheetState.targetValue == SheetValue.Expanded
@@ -183,12 +276,17 @@ fun App() {
             ) { pad ->
                 Box(Modifier.padding(pad).fillMaxSize()) {
                     when (dest) {
-                        Dest.Home -> HomeScreen(vm, { go(Dest.Printers) }) {
-                            go(Dest.Preview)
-                            say("$it: file picking isn't built yet, showing the sample document.")
+                        Dest.Home -> HomeScreen(vm, { go(Dest.Printers) }, { go(Dest.Preview) }) {
+                            when (it) {
+                                Source.Photos -> pickImages()
+                                Source.Documents -> pickDocuments()
+                                Source.Web -> say("Web pages can't be printed yet. Save the page as a PDF, then open it under Documents.")
+                            }
                         }
                         Dest.Preview -> PreviewScreen(vm, sheet, wide, { go(Dest.Printers) }) {
-                            scope.launch { say(runCatching { vm.print() }.getOrElse { it.message ?: "Printing failed." }) }
+                            // One button, two meanings: a printer prints, "Save as PDF" asks where to put the file.
+                            if (vm.printer?.isPdf == true) exportPdf()
+                            else scope.launch { say(runCatching { vm.print() }.getOrElse { it.message ?: "Printing failed." }) }
                         }
                         Dest.Printers -> PrintersScreen(vm) { inspected = it }
                         Dest.Features -> FeaturesScreen()
@@ -210,7 +308,9 @@ fun App() {
                 }
             }
         }
-        inspected?.let { InspectorSheet(it) { inspected = null } }
+        inspected?.let { p ->
+            InspectorSheet(p, onRemove = { vm.removePrinter(p); inspected = null; say("Removed ${p.name}") }) { inspected = null }
+        }
         if (adding) AddPrinterDialog(vm) { added ->
             adding = false
             added?.let { say("Added ${it.name}") }

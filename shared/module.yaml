@@ -14,6 +14,9 @@ dependencies:
   - $libs.androidx.lifecycle.runtime.compose
   - $libs.kmp.printer.esc.pos
   - $libs.compose.backhandler
+  - $libs.filekit.dialogs.compose
+  - $kotlin.serialization.json
+  - $libs.multiplatform.settings
 
 # IPP is JVM-only (jipp), so Android and desktop share it; iOS needs its own implementation later.
 aliases:
@@ -23,10 +26,20 @@ dependencies@jvmAndAndroid:
   - $libs.jipp.core
   - $libs.jipp.pdl
 
+# Desktop renders PDFs with PDFBox; Android uses the platform's PdfRenderer.
+dependencies@jvm:
+  - $libs.pdfbox
+
+# Decoding images in tests needs Skia's native library, which the desktop app brings and a bare test run doesn't.
+test-dependencies@jvm:
+  - $compose.desktop.currentOs
+
 dependencies@android:
   - $compose.uiTooling
 
 settings:
+  kotlin:
+    serialization: enabled
   compose:
     enabled: true
     resources:
