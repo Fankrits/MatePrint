@@ -24,38 +24,43 @@ fun samplePhoto(n: Int = SAMPLE_SIZE, variant: Int = 0): IntArray = IntArray(n *
     (c1 shl 16) or (c2 shl 8) or c3
 }
 
-private fun gray(rgb: Int) = (299 * (rgb shr 16 and 255) + 587 * (rgb shr 8 and 255) + 114 * (rgb and 255)) / 1000
+fun luma(rgb: Int) = (299 * (rgb shr 16 and 255) + 587 * (rgb shr 8 and 255) + 114 * (rgb and 255)) / 1000
 
 /**
- * Renders the sample with the job's color / contrast / dither settings. The 1-bit paths call the same
- * kmp-printer routines the thermal encoder uses, so what the preview shows is what gets sent.
+ * The sample page after the job's color / contrast / dither settings, packed 0xRRGGBB. The 1-bit paths call
+ * the same kmp-printer routines the thermal encoder uses. Preview and print both start from these pixels.
  */
-fun renderSample(cfg: PrintJobConfig, variant: Int = 0): ImageBitmap {
+fun renderPixels(cfg: PrintJobConfig, variant: Int = 0): IntArray {
     val n = SAMPLE_SIZE
     val src = samplePhoto(n, variant)
-    val out = ImageBitmap(n, n)
-    val canvas = Canvas(out)
-    val paint = Paint()
-    fun put(i: Int, c: Color) {
-        paint.color = c
-        canvas.drawRect((i % n).toFloat(), (i / n).toFloat(), (i % n + 1).toFloat(), (i / n + 1).toFloat(), paint)
-    }
     fun levels(pixels: IntArray) = Raster.adjustLevels(pixels, cfg.contrast, cfg.brightness)
+    fun rgb(r: Int, g: Int, b: Int) = (r shl 16) or (g shl 8) or b
 
     if (cfg.color) {
         val r = levels(IntArray(src.size) { src[it] shr 16 and 255 })
         val g = levels(IntArray(src.size) { src[it] shr 8 and 255 })
         val b = levels(IntArray(src.size) { src[it] and 255 })
-        for (i in src.indices) put(i, Color(r[i], g[i], b[i]))
-        return out
+        return IntArray(src.size) { rgb(r[it], g[it], b[it]) }
     }
-    val gray = levels(IntArray(src.size) { gray(src[it]) })
+    val gray = levels(IntArray(src.size) { luma(src[it]) })
     val ink = when (cfg.dither) {
         Dither.Grayscale -> null
         Dither.Threshold -> BooleanArray(gray.size) { gray[it] < 128 }
         Dither.FloydSteinberg -> Raster.applyFloydSteinberg(gray, n, n)
         Dither.Atkinson -> Raster.applyAtkinson(gray, n, n)
     }
-    for (i in gray.indices) put(i, if (ink == null) Color(gray[i], gray[i], gray[i]) else if (ink[i]) Color.Black else Color.White)
+    return IntArray(gray.size) { i -> if (ink == null) rgb(gray[i], gray[i], gray[i]) else if (ink[i]) 0x000000 else 0xFFFFFF }
+}
+
+fun renderSample(cfg: PrintJobConfig, variant: Int = 0): ImageBitmap {
+    val n = SAMPLE_SIZE
+    val px = renderPixels(cfg, variant)
+    val out = ImageBitmap(n, n)
+    val canvas = Canvas(out)
+    val paint = Paint()
+    for (i in px.indices) {
+        paint.color = Color(0xFF000000.toInt() or px[i])
+        canvas.drawRect((i % n).toFloat(), (i / n).toFloat(), (i % n + 1).toFloat(), (i / n + 1).toFloat(), paint)
+    }
     return out
 }

@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 
 private const val ACTUAL_SIZE_MM = 80f // the sample photo's physical size at 100%
 
-private fun pageSizeMm(c: PrintJobConfig): Pair<Float, Float> {
+fun pageSizeMm(c: PrintJobConfig): Pair<Float, Float> {
     val w = c.paper.widthMm
     val h = c.paper.heightMm
     return when (c.orientation) {
@@ -78,6 +78,32 @@ fun imageLayout(c: PrintJobConfig, cw: Float, ch: Float): ImageLayout {
     return if (box != null) ImageLayout(bw, bh, side) else ImageLayout(min(side, cw), min(side, ch), side)
 }
 
+/** One image on a sheet, in mm from the sheet's top-left: the area it may draw in, and where the image itself sits. */
+class Placed(
+    val page: Int,
+    val areaX: Float, val areaY: Float, val areaW: Float, val areaH: Float,
+    val imgX: Float, val imgY: Float, val side: Float,
+)
+
+/** Everything on sheet number [sheet]. The preview canvas and the print raster both draw from this, so they can't disagree. */
+fun sheetLayout(c: PrintJobConfig, sheet: Int): List<Placed> {
+    val (pw, ph) = pageSizeMm(c)
+    val m = marginMm(c, pw, ph)
+    val (cw, ch) = cellMm(c)
+    val cols = if (c.pagesPerSheet == 1) 1 else 2
+    val rows = if (c.pagesPerSheet == 4) 2 else 1
+    val lay = imageLayout(c, cw, ch)
+    return buildList {
+        for (r in 0 until rows) for (col in 0 until cols) {
+            val page = sheet * c.pagesPerSheet + r * cols + col
+            if (page >= SAMPLE_PAGES) continue
+            val ax = m + col * cw + (cw - lay.w) * c.position.x
+            val ay = m + r * ch + (ch - lay.h) * c.position.y
+            add(Placed(page, ax, ay, lay.w, lay.h, ax + (lay.w - lay.side) / 2, ay + (lay.h - lay.side) / 2, lay.side))
+        }
+    }
+}
+
 fun sheetCount(c: PrintJobConfig) = (SAMPLE_PAGES + c.pagesPerSheet - 1) / c.pagesPerSheet
 
 /**
@@ -106,25 +132,13 @@ fun SheetPreview(cfg: PrintJobConfig, sheet: Int, images: List<ImageBitmap>, hei
         val m = margin * k
         val cw = size.width - 2 * m
         val ch = size.height - 2 * m
-        val cols = if (cfg.pagesPerSheet == 1) 1 else 2
-        val rows = if (cfg.pagesPerSheet == 4) 2 else 1
-        val cellW = cw / cols
-        val cellH = ch / rows
-        val lay = imageLayout(cfg, cellW / k, cellH / k)
-        val areaW = lay.w * k
-        val areaH = lay.h * k
-        val side = lay.side * k
-        for (r in 0 until rows) for (c in 0 until cols) {
-            val page = sheet * cfg.pagesPerSheet + r * cols + c
-            val img = images.getOrNull(page % SAMPLE_VARIANTS)
-            if (page >= SAMPLE_PAGES || img == null) continue
-            val left = m + c * cellW + (cellW - areaW) * cfg.position.x
-            val top = m + r * cellH + (cellH - areaH) * cfg.position.y
-            clipRect(left, top, left + areaW, top + areaH) {
+        for (p in sheetLayout(cfg, sheet)) {
+            val img = images.getOrNull(p.page % SAMPLE_VARIANTS) ?: continue
+            clipRect(p.areaX * k, p.areaY * k, (p.areaX + p.areaW) * k, (p.areaY + p.areaH) * k) {
                 drawImage(
                     img,
-                    dstOffset = IntOffset((left + (areaW - side) / 2).roundToInt(), (top + (areaH - side) / 2).roundToInt()),
-                    dstSize = IntSize(side.roundToInt(), side.roundToInt()),
+                    dstOffset = IntOffset((p.imgX * k).roundToInt(), (p.imgY * k).roundToInt()),
+                    dstSize = IntSize((p.side * k).roundToInt(), (p.side * k).roundToInt()),
                     filterQuality = FilterQuality.None,
                 )
             }

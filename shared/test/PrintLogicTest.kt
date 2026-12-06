@@ -74,4 +74,22 @@ class PrintLogicTest {
         assertEquals(ImageSizes.FullPage, cfg.effectiveFor(photo).imageSize)
         assertTrue(preflightHints(cfg, photo).isEmpty())
     }
+
+    @Test
+    fun `print raster matches the layout and can be produced in slices`() {
+        val cfg = PrintJobConfig() // A4, margins, centered, Fit
+        val pages = List(SAMPLE_VARIANTS) { renderPixels(cfg, it) }
+        val r = SheetRaster(cfg, 0, pages, dpi = 72)
+        assertEquals(595 to 842, r.width to r.height) // A4 at 72 dpi
+        val whole = ByteArray(r.width * r.height * 3).also { r.fill(0, r.height, false, it) }
+        fun px(x: Int, y: Int) = (0 until 3).map { whole[(y * r.width + x) * 3 + it].toInt() and 255 }
+        assertEquals(listOf(255, 255, 255), px(2, 2)) // inside the margin: paper
+        assertTrue(px(r.width / 2, r.height / 2) != listOf(255, 255, 255)) // the image
+        val sliced = ByteArray(whole.size)
+        val half = r.height / 2
+        val buf = ByteArray(half * r.width * 3)
+        r.fill(0, half, false, buf); buf.copyInto(sliced, 0, 0, buf.size)
+        r.fill(half, r.height - half, false, buf); buf.copyInto(sliced, half * r.width * 3, 0, (r.height - half) * r.width * 3)
+        assertTrue(whole.contentEquals(sliced))
+    }
 }

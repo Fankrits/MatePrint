@@ -25,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fankrits.mateprint.resources.Res
+import com.fankrits.mateprint.resources.ic_add
 import com.fankrits.mateprint.resources.ic_arrow_back
 import com.fankrits.mateprint.resources.ic_description
 import com.fankrits.mateprint.resources.ic_home
@@ -77,7 +79,45 @@ class PrintViewModel : ViewModel() {
         ),
     )
 
-    val printer: Printer? get() = DemoPrinters.find { it.id == config.printerId }
+    /** Printers you added come first; the samples stay below them. */
+    val printers = mutableStateListOf(*DemoPrinters.toTypedArray())
+    val printer: Printer? get() = printers.find { it.id == config.printerId }
+
+    // ponytail: added printers live in memory only. Persist them (DataStore) with the profiles.
+    private val link = platformPrinterLink()
+
+    /** True while talking to a printer, so a second tap can't send the job twice. */
+    var busy by mutableStateOf(false)
+        private set
+
+    /** Asks the printer at [address] what it is and what it can do, then adds and selects it. */
+    suspend fun addPrinter(address: String): Printer {
+        val l = checkNotNull(link) { "Adding printers isn't available on this platform yet." }
+        val a = address.trim()
+        busy = true
+        try {
+            val probe = l.probe(a)
+            val added = Printer(a, probe.name, Transport.Wifi, a, Protocol.Ipp, probe.caps, probe.ipp)
+            printers.removeAll { it.id == added.id }
+            printers.add(0, added)
+            config = config.copy(printerId = added.id)
+            return added
+        } finally {
+            busy = false
+        }
+    }
+
+    /** Sends the current job to the selected printer. Returns what to tell the user; throws a readable error. */
+    suspend fun print(): String {
+        val p = checkNotNull(printer) { "Pick a printer first." }
+        val l = checkNotNull(link) { "Printing isn't available on this platform yet." }
+        busy = true
+        try {
+            return l.print(p, config)
+        } finally {
+            busy = false
+        }
+    }
 
     /** Home is always at the bottom; back pops one screen, so Preview -> Printers -> back returns to Preview. */
     val backStack = mutableStateListOf(Dest.Home)
@@ -108,12 +148,13 @@ fun App() {
         val dest = vm.dest
         fun go(d: Dest) = vm.go(d)
         var inspected by remember { mutableStateOf<Printer?>(null) }
+        var adding by remember { mutableStateOf(false) }
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         // ponytail: deprecated, but its replacement (rememberBottomSheetState) isn't in material3 1.12.0-alpha03 yet.
         val sheetState = rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded, skipHiddenState = true)
         val sheet = rememberBottomSheetScaffoldState(sheetState)
-        fun say(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
+        fun say(msg: String) { scope.launch { snackbar.showSnackbar(msg, duration = SnackbarDuration.Long) } }
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 840.dp // side panel instead of bottom sheet
@@ -131,6 +172,7 @@ fun App() {
                         actions = {
                             when {
                                 dest == Dest.Home -> IconButton({ go(Dest.Features) }) { MIcon(Res.drawable.ic_info, "App features") }
+                                dest == Dest.Printers -> IconButton({ adding = true }) { MIcon(Res.drawable.ic_add, "Add printer") }
                                 dest == Dest.Preview && !wide -> IconButton({
                                     scope.launch { if (sheetOpen) sheetState.partialExpand() else sheetState.expand() }
                                 }) { MIcon(Res.drawable.ic_settings, "Print settings") }
@@ -145,7 +187,9 @@ fun App() {
                             go(Dest.Preview)
                             say("$it: file picking isn't built yet, showing the sample document.")
                         }
-                        Dest.Preview -> PreviewScreen(vm, sheet, wide, { go(Dest.Printers) }, ::say)
+                        Dest.Preview -> PreviewScreen(vm, sheet, wide, { go(Dest.Printers) }) {
+                            scope.launch { say(runCatching { vm.print() }.getOrElse { it.message ?: "Printing failed." }) }
+                        }
                         Dest.Printers -> PrintersScreen(vm) { inspected = it }
                         Dest.Features -> FeaturesScreen()
                     }
@@ -167,6 +211,10 @@ fun App() {
             }
         }
         inspected?.let { InspectorSheet(it) { inspected = null } }
+        if (adding) AddPrinterDialog(vm) { added ->
+            adding = false
+            added?.let { say("Added ${it.name}") }
+        }
     }
 }
 

@@ -15,6 +15,14 @@ dependencies:
   - $libs.kmp.printer.esc.pos
   - $libs.compose.backhandler
 
+# IPP is JVM-only (jipp), so Android and desktop share it; iOS needs its own implementation later.
+aliases:
+  - jvmAndAndroid: [jvm, android]
+
+dependencies@jvmAndAndroid:
+  - $libs.jipp.core
+  - $libs.jipp.pdl
+
 dependencies@android:
   - $compose.uiTooling
 

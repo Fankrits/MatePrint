@@ -4,6 +4,7 @@ androidx-activity-compose = "1.13.0"
 androidx-lifecycle = "2.11.0"
 kotlinx-coroutines = "1.11.0"
 kmp-printer = "3.0.0"
+jipp = "0.7.18"
 # Must match the Compose Multiplatform version the toolchain uses (no $compose.* shortcut exists for it).
 compose-backhandler = "1.12.1"
 
@@ -15,3 +16,5 @@ androidx-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycl
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
 kmp-printer-esc-pos = { module = "io.github.ringga-dev:kmp_printer-esc_pos", version.ref = "kmp-printer" }
 compose-backhandler = { module = "org.jetbrains.compose.ui:ui-backhandler", version.ref = "compose-backhandler" }
+jipp-core = { module = "com.hp.jipp:jipp-core", version.ref = "jipp" }
+jipp-pdl = { module = "com.hp.jipp:jipp-pdl", version.ref = "jipp" }

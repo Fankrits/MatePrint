@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.BottomSheetScaffoldState
 import androidx.compose.material3.Button
@@ -28,15 +29,22 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,6 +58,7 @@ import com.fankrits.mateprint.resources.ic_info
 import com.fankrits.mateprint.resources.ic_language
 import com.fankrits.mateprint.resources.ic_photo_library
 import com.fankrits.mateprint.resources.ic_print
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
 
 // ───────────────────────── Shared pieces ─────────────────────────
@@ -122,7 +131,7 @@ val SheetPeek = 232.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PreviewScreen(vm: PrintViewModel, sheet: BottomSheetScaffoldState, wide: Boolean, onPrinters: () -> Unit, onPrint: (String) -> Unit) {
+fun PreviewScreen(vm: PrintViewModel, sheet: BottomSheetScaffoldState, wide: Boolean, onPrinters: () -> Unit, onPrint: () -> Unit) {
     if (wide) {
         Row(Modifier.fillMaxSize()) {
             PreviewBody(vm, onPrinters, onPrint, Modifier.weight(1f))
@@ -140,7 +149,7 @@ fun PreviewScreen(vm: PrintViewModel, sheet: BottomSheetScaffoldState, wide: Boo
 }
 
 @Composable
-private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onPrint: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onPrint: () -> Unit, modifier: Modifier = Modifier) {
     val printer = vm.printer
     val eff = vm.config.effectiveFor(printer?.caps) // what will really print
     val hints = preflightHints(vm.config, printer?.caps)
@@ -149,10 +158,7 @@ private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onPrint: (St
 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PrinterHeader(printer, onPrinters) {
-            Button(
-                onClick = { printer?.let { onPrint("Job ready for ${it.name} (${it.protocol.label}): ${eff.summary()}. Sending isn't implemented yet.") } },
-                enabled = printer != null,
-            ) { Text("Print") }
+            Button(onClick = onPrint, enabled = printer != null && !vm.busy) { Text(if (vm.busy) "Sending…" else "Print") }
         }
         if (hints.isNotEmpty()) Hints(hints, Modifier.padding(horizontal = 16.dp))
         Text("Pages", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
@@ -184,13 +190,14 @@ fun PrintersScreen(vm: PrintViewModel, onInspect: (Printer) -> Unit) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                 Text(
-                    "Demo printers. Wi-Fi, USB and Bluetooth discovery isn't wired up yet, so the capabilities below are sample data.",
+                    "Tap + to add a network printer by its address; its capabilities are read from the printer itself. " +
+                        "Printers marked Sample are placeholders. Automatic discovery, USB and Bluetooth aren't wired up yet.",
                     Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
-        items(DemoPrinters, key = { it.id }) { p ->
+        items(vm.printers, key = { it.id }) { p ->
             PrinterCard(p, p.id == vm.config.printerId, { vm.config = vm.config.copy(printerId = p.id) }, { onInspect(p) })
         }
     }
@@ -208,6 +215,7 @@ private fun PrinterCard(p: Printer, selected: Boolean, onSelect: () -> Unit, onI
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(p.name, style = MaterialTheme.typography.titleMedium)
+                    if (p.demo) Text("Sample", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                     if (selected) MIcon(Res.drawable.ic_check_circle, "Selected", Modifier.size(18.dp))
                 }
                 Text("${p.transport.label} · ${p.address}", style = MaterialTheme.typography.bodyMedium)
@@ -216,6 +224,47 @@ private fun PrinterCard(p: Printer, selected: Boolean, onSelect: () -> Unit, onI
             TextButton(onClick = onInspect) { Text("Details") }
         }
     }
+}
+
+/** Asks for an address, then reads the printer's capabilities from the printer before adding it. */
+@Composable
+fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
+    var address by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!vm.busy) onClose(null) },
+        title = { Text("Add printer") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Enter the printer's IP address or host name. Your device must be on the same network.", style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it; error = null },
+                    label = { Text("Address") },
+                    placeholder = { Text("192.168.1.20") },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = { error?.let { Text(it) } },
+                    enabled = !vm.busy,
+                )
+                if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = address.isNotBlank() && !vm.busy,
+                onClick = {
+                    scope.launch {
+                        runCatching { vm.addPrinter(address) }
+                            .onSuccess { onClose(it) }
+                            .onFailure { error = it.message ?: "Couldn't add the printer." }
+                    }
+                },
+            ) { Text("Add") }
+        },
+        dismissButton = { TextButton(enabled = !vm.busy, onClick = { onClose(null) }) { Text("Cancel") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -230,6 +279,7 @@ fun InspectorSheet(p: Printer, onDismiss: () -> Unit) {
             Detail("Connection", p.transport.label)
             Detail("Address", p.address)
             Detail("Language", p.protocol.label)
+            if (p.demo) Detail("Source", "Sample data, not a real printer")
             Detail("Type", if (p.caps.thermal) "Thermal (1-bit head)" else "Page printer")
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("Feature support", style = MaterialTheme.typography.titleMedium)
@@ -274,10 +324,10 @@ private val FeatureGroups = listOf(
         "PDF" to false, "Images (JPEG / PNG / WEBP)" to false, "Plain text / Markdown" to false, "Share sheet & PrintService" to false,
     ),
     "Connections" to listOf(
-        "Wi-Fi / LAN: mDNS discovery, manual IP" to false, "USB OTG: permission flow, bulk I/O" to false, "Bluetooth: RFCOMM / BLE" to false,
+        "Wi-Fi / LAN: add by address" to true, "Wi-Fi / LAN: automatic discovery (mDNS)" to false, "USB OTG: permission flow, bulk I/O" to false, "Bluetooth: RFCOMM / BLE" to false,
     ),
     "Languages" to listOf(
-        "IPP / PWG-Raster" to false, "JetDirect raw" to false, "ESC/POS" to false, "TSPL" to false,
+        "IPP / PWG-Raster (Android & desktop)" to true, "JetDirect raw" to false, "ESC/POS" to false, "TSPL" to false,
     ),
     "Controls" to listOf(
         "Paper, orientation, margins" to true,
