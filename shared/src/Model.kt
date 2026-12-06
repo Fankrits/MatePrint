@@ -1,0 +1,134 @@
+package com.fankrits.mateprint
+
+enum class Transport(val label: String) { Wifi("Wi-Fi / LAN"), Usb("USB OTG"), Bluetooth("Bluetooth") }
+
+enum class Protocol(val label: String) {
+    Ipp("IPP / PWG-Raster"), JetDirect("JetDirect raw"), EscPos("ESC/POS"), Tspl("TSPL")
+}
+
+data class PaperSize(val name: String, val widthMm: Float, val heightMm: Float)
+
+object Papers {
+    val A4 = PaperSize("A4", 210f, 297f)
+    val A5 = PaperSize("A5", 148f, 210f)
+    val Letter = PaperSize("Letter", 215.9f, 279.4f)
+    val Photo = PaperSize("Photo 4×6 in", 101.6f, 152.4f)
+    val Roll58 = PaperSize("58 mm roll", 58f, 150f)
+    val Roll80 = PaperSize("80 mm roll", 80f, 150f)
+    val Label = PaperSize("Label 100×150 mm", 100f, 150f)
+    val all = listOf(A4, A5, Letter, Photo, Roll58, Roll80, Label)
+}
+
+/** What the printer itself does. Anything not listed here is an app-side transform or a fallback. */
+data class PrinterCapabilities(
+    val thermal: Boolean,
+    val color: Boolean,
+    val duplex: Boolean,
+    val borderless: Boolean,
+    val customMedia: Boolean,
+    val paper: List<PaperSize>,
+    val dpi: List<Int>,
+)
+
+data class Printer(
+    val id: String,
+    val name: String,
+    val transport: Transport,
+    /** IP:port, USB VID:PID, or Bluetooth MAC. */
+    val address: String,
+    val protocol: Protocol,
+    val caps: PrinterCapabilities,
+)
+
+enum class Orientation(val label: String) { Auto("Auto"), Portrait("Portrait"), Landscape("Landscape") }
+enum class MarginMode(val label: String) { Default("Default"), None("None"), Custom("Custom") }
+enum class Scaling(val label: String) { Fit("Fit"), Fill("Fill"), Actual("100%") }
+
+/** Printed size of the image on the sheet. Auto and FullPage have no fixed size; the rest are photo / ID sizes. */
+data class ImageSize(val name: String, val widthMm: Float = 0f, val heightMm: Float = 0f) {
+    val fixed get() = widthMm > 0f
+}
+
+object ImageSizes {
+    val Auto = ImageSize("Automatic")
+    val FullPage = ImageSize("Full page") // edge to edge, so it needs a borderless printer
+    val all = listOf(
+        Auto, FullPage,
+        ImageSize("20×30 cm", 200f, 300f), ImageSize("20×25 cm", 200f, 250f), ImageSize("15×20 cm", 150f, 200f),
+        ImageSize("13×18 cm", 130f, 180f), ImageSize("10×15 cm", 100f, 150f), ImageSize("9×13 cm", 90f, 130f),
+        ImageSize("6×9 cm", 60f, 90f), ImageSize("54×86 mm", 54f, 86f), ImageSize("51×51 mm", 51f, 51f),
+        ImageSize("35×45 mm", 35f, 45f),
+    )
+}
+
+/** Where the image sits in its cell when it doesn't fill it. x / y: 0 = left / top, 1 = right / bottom. */
+enum class Position(val label: String, val x: Float, val y: Float) {
+    TopLeft("Top left", 0f, 0f), Top("Top", .5f, 0f), TopRight("Top right", 1f, 0f),
+    Left("Left", 0f, .5f), Center("Center", .5f, .5f), Right("Right", 1f, .5f),
+    BottomLeft("Bottom left", 0f, 1f), Bottom("Bottom", .5f, 1f), BottomRight("Bottom right", 1f, 1f),
+}
+
+/** Grayscale = no halftoning (page printers do their own). The rest produce 1-bit output. */
+enum class Dither(val label: String) {
+    Grayscale("Grayscale"), Threshold("Threshold"), FloydSteinberg("Floyd–Steinberg"), Atkinson("Atkinson")
+}
+
+/** Single source of truth: the preview and (later) the encoders both read exactly this. */
+data class PrintJobConfig(
+    val documentName: String = "Sample photo",
+    val printerId: String? = null,
+    val paper: PaperSize = Papers.A4,
+    val orientation: Orientation = Orientation.Auto,
+    val marginMode: MarginMode = MarginMode.Default,
+    val customMarginMm: Float = 10f,
+    val scaling: Scaling = Scaling.Fit,
+    val imageSize: ImageSize = ImageSizes.Auto,
+    val position: Position = Position.Center,
+    val pagesPerSheet: Int = 1,
+    val pageRange: String = "",
+    val copies: Int = 1,
+    val duplex: Boolean = false,
+    val color: Boolean = true,
+    val dither: Dither = Dither.Grayscale,
+    /** -100..100, same scale as kmp-printer's ESCPosImageHelper.adjustLevels. */
+    val contrast: Int = 0,
+    val brightness: Int = 0,
+    val dpi: Int = 300,
+    val density: Int = 4,
+    val cutAfter: Boolean = true,
+)
+
+/** Config carries its own printerId, so a profile is just a named config. */
+data class Profile(val name: String, val config: PrintJobConfig)
+
+// ponytail: demo printers, replace with NSD / USB / Bluetooth discovery results.
+val DemoPrinters = listOf(
+    Printer(
+        "office", "Office laser", Transport.Wifi, "192.168.1.20:631", Protocol.Ipp,
+        PrinterCapabilities(
+            thermal = false, color = true, duplex = true, borderless = false, customMedia = false,
+            paper = listOf(Papers.A4, Papers.A5, Papers.Letter), dpi = listOf(300, 600),
+        ),
+    ),
+    Printer(
+        "photo", "Photo inkjet", Transport.Wifi, "192.168.1.31:631", Protocol.Ipp,
+        PrinterCapabilities(
+            thermal = false, color = true, duplex = false, borderless = true, customMedia = true,
+            paper = listOf(Papers.Photo, Papers.A4, Papers.A5), dpi = listOf(300, 600, 1200),
+        ),
+    ),
+    Printer(
+        "receipt", "Receipt 58 mm", Transport.Bluetooth, "00:11:22:33:44:55", Protocol.EscPos,
+        PrinterCapabilities(
+            thermal = true, color = false, duplex = false, borderless = true, customMedia = false,
+            paper = listOf(Papers.Roll58, Papers.Roll80), dpi = listOf(203),
+        ),
+    ),
+    Printer(
+        "label", "Label printer", Transport.Usb, "VID 0x0483 · PID 0x5740", Protocol.Tspl,
+        PrinterCapabilities(
+            thermal = true, color = false, duplex = false, borderless = true, customMedia = true,
+            paper = listOf(Papers.Label), dpi = listOf(203, 300),
+        ),
+    ),
+)

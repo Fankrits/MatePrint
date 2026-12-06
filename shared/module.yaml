@@ -12,6 +12,8 @@ dependencies:
   - $compose.hotReload.runtimeApi
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
+  - $libs.kmp.printer.esc.pos
+  - $libs.compose.backhandler
 
 dependencies@android:
   - $compose.uiTooling
