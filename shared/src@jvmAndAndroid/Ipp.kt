@@ -198,6 +198,14 @@ internal fun reasonText(keyword: String): String = when (keyword.removeSuffix("-
     "toner-low", "marker-supply-low" -> "toner or ink is low"
     "cover-open", "door-open", "interlock-open" -> "a cover is open"
     "document-format-error", "document-unprintable", "document-format-not-supported" -> "it couldn't read what was sent"
+    "job-password-wait" -> "it is waiting for the PIN to be typed on the printer"
+    "offline" -> "it is offline"
+    "paused" -> "it is paused"
+    "shutdown" -> "it is turned off"
+    "spool-area-full" -> "its memory is full"
+    "input-tray-missing" -> "a paper tray is missing"
+    "output-area-full" -> "the output tray is full"
+    "marker-waste-full" -> "the waste toner box is full"
     "none" -> ""
     else -> keyword
 }
