@@ -35,7 +35,7 @@ class LayoutTest {
     }
 
     @Test
-    fun `any number from 1 up fits on a sheet, inside the margins, with the spacing asked for`() {
+    fun `any number from 1 up fits on a sheet inside the margins with the spacing asked for`() {
         for (n in listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 20, 25)) for (gap in listOf(0f, 4f, 12f)) {
             val placed = sheetLayout(cfg(n, gap), 0, List(n) { square })
             assertEquals(n, placed.size, "n=$n")
@@ -51,7 +51,7 @@ class LayoutTest {
     }
 
     @Test
-    fun `more spacing makes each picture smaller, and it can't swallow them`() {
+    fun `more spacing makes each picture smaller and it can't swallow them`() {
         val tight = sheetLayout(cfg(4, 0f), 0, List(4) { square }).first().areaW
         val loose = sheetLayout(cfg(4, 20f), 0, List(4) { square }).first().areaW
         assertTrue(loose < tight, "$loose should be smaller than $tight")
@@ -62,7 +62,7 @@ class LayoutTest {
     }
 
     @Test
-    fun `sheets after the first take the next pages, and the last may be part full`() {
+    fun `sheets after the first take the next pages and the last may be part full`() {
         val job = Job(cfg(4), Doc("d", List(10) { square }, { _, _ -> error("not needed") }), (0 until 10).toList())
         assertEquals(3, job.sheets)
         assertEquals(0..3, job.pagesOn(0))
@@ -104,7 +104,7 @@ class LayoutTest {
     }
 
     @Test
-    fun `shrinking a page keeps its printed size, averages pixels and never enlarges`() {
+    fun `shrinking a page keeps its printed size and averages pixels and never enlarges`() {
         val row = intArrayOf(0x000000, 0xFFFFFF, 0x000000, 0xFFFFFF)
         val page = PageImage(4, 2, row + row, 40f, 20f)
         val small = page.fitInside(2)
@@ -135,7 +135,7 @@ class LayoutTest {
     }
 
     @Test
-    fun `automatic orientation goes with most of the document, not just its first page`() {
+    fun `automatic orientation goes with most of the document and not just its first page`() {
         val portrait = PageInfo(210f, 297f)
         val landscape = PageInfo(297f, 210f)
         val auto = PrintJobConfig()

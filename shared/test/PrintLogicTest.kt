@@ -16,7 +16,7 @@ class PrintLogicTest {
     }
 
     @Test
-    fun `settings the printer doesn't list are dropped, and its own limits are applied`() {
+    fun `settings the printer doesn't list are dropped and its own limits are applied`() {
         val caps = office.copy(
             maxCopies = 5, shortEdge = true, longEdge = false, qualities = listOf(Quality.Normal), mediaTypes = listOf("stationery"),
             trays = listOf("tray-1"), minMarginMm = 8f, customMedia = true, customRange = SizeRange(76f, 127f, 216f, 356f),
@@ -51,7 +51,7 @@ class PrintLogicTest {
     }
 
     @Test
-    fun `back returns to the screen you came from, home clears the stack`() {
+    fun `back returns to the screen you came from and home clears the stack`() {
         val vm = PrintViewModel(saved = null)
         assertEquals(Dest.Home, vm.dest)
         vm.go(Dest.Preview)
@@ -70,7 +70,7 @@ class PrintLogicTest {
     }
 
     @Test
-    fun `fixed image size gets its own area, shrinks when too big, and says so`() {
+    fun `fixed image size gets its own area and shrinks when too big and says so`() {
         val size = { n: String -> ImageSizes.all.first { it.name == n } }
         val square = SampleDoc.sizes.first()
         val a4 = PrintJobConfig(imageSize = size("10×15 cm"), scaling = Scaling.Fill)
@@ -90,7 +90,7 @@ class PrintLogicTest {
     }
 
     @Test
-    fun `full page needs borderless, otherwise margins come back`() {
+    fun `full page needs borderless or margins come back`() {
         val cfg = PrintJobConfig(imageSize = ImageSizes.FullPage)
         val photo = DemoPrinters.first { it.id == "photo" }.caps
         assertEquals(ImageSizes.Auto, cfg.effectiveFor(office).imageSize)
@@ -107,7 +107,7 @@ class PrintLogicTest {
     }
 
     @Test
-    fun `saved printers, profiles and settings come back, but the page range doesn't`() {
+    fun `saved printers and profiles and settings come back but the page range doesn't`() {
         val added = Printer("10.0.0.5", "Brother", Transport.Wifi, "10.0.0.5", Protocol.Ipp, office)
         val mine = Profile("Mine", PrintJobConfig(color = false))
         val vm = PrintViewModel(Saved(listOf(added), listOf(mine), PrintJobConfig(printerId = "10.0.0.5", pagesPerSheet = 9, pageRange = "2-3")))
@@ -169,7 +169,7 @@ class PrintLogicTest {
     }
 
     @Test
-    fun `a printer you added can be removed, the built-in ones can't`() {
+    fun `a printer you added can be removed but the built-in ones can't`() {
         val added = Printer("10.0.0.5", "Brother", Transport.Wifi, "10.0.0.5", Protocol.Ipp, office)
         val vm = PrintViewModel(Saved(listOf(added), config = PrintJobConfig(printerId = "10.0.0.5")))
         vm.removePrinter(PdfPrinter)
