@@ -51,7 +51,10 @@ fun MIcon(res: DrawableResource, description: String? = null, modifier: Modifier
     Icon(painterResource(res), description, modifier)
 
 /** Survives Android configuration changes. Holds the one PrintJobConfig everything else reads. */
-class PrintViewModel(saved: Saved? = Store.load()) : ViewModel() {
+class PrintViewModel(
+    saved: Saved? = Store.load(),
+    private val link: PrinterLink? = platformPrinterLink(),
+) : ViewModel() {
     var config by mutableStateOf(PrintJobConfig(printerId = PdfPrinter.id)) // the one destination that works with nothing set up
 
     val profiles = mutableStateListOf<Profile>()
@@ -133,7 +136,14 @@ class PrintViewModel(saved: Saved? = Store.load()) : ViewModel() {
         }
     }
 
-    private val link = platformPrinterLink()
+    /** Asks the printer again what it can do, so one added by an older version gets the newer settings. Keeps what it had, quietly, if it can't be reached. */
+    suspend fun refresh(p: Printer) {
+        val l = link ?: return
+        if (p.isPdf) return
+        val probe = runCatching { l.probe(p.address) }.getOrNull() ?: return
+        val i = printers.indexOfFirst { it.id == p.id }
+        if (i >= 0) printers[i] = printers[i].copy(name = probe.name, caps = probe.caps, ipp = probe.ipp)
+    }
 
     /** True while talking to a printer, so a second tap can't send the job twice. */
     var busy by mutableStateOf(false)
@@ -243,6 +253,9 @@ fun App() {
                     .onFailure { say(it.message ?: "Couldn't create the PDF.") }
             }
         }
+
+        // A printer saved by an older version is asked again what it can do, once per choice, so it offers what the printer does today.
+        LaunchedEffect(vm.printer?.id) { vm.printer?.let { vm.refresh(it) } }
 
         // What was added or chosen survives closing the app.
         LaunchedEffect(vm) {
