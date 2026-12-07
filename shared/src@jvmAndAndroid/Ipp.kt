@@ -204,12 +204,14 @@ class IppLink : PrinterLink {
         val job = planJob(cfg, printer.caps, doc)
         val e = job.cfg
         val space = if (e.color) ColorSpace.Rgb else ColorSpace.Grayscale
+        // Paper is fed upright, so a landscape sheet goes out turned a quarter: the raster must match the media, not the reading direction.
+        val turned = e.orientation == Orientation.Landscape
         val pages = object : RenderableDocument() {
             override val dpi = e.dpi
 
             // Each sheet is built only when jipp reaches it, so memory holds one sheet's pages rather than the whole document.
             override fun iterator() = (0 until job.sheets).asSequence().map { s ->
-                val sheet = runBlocking { job.sheetRaster(s, e.dpi) }
+                val sheet = runBlocking { job.sheetRaster(s, e.dpi, turned) }
                 object : RenderablePage(sheet.width, sheet.height) {
                     override fun render(yOffset: Int, swathHeight: Int, colorSpace: ColorSpace, byteArray: ByteArray) =
                         sheet.fill(yOffset, swathHeight, colorSpace == ColorSpace.Grayscale, byteArray)

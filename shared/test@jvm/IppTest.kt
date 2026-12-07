@@ -179,6 +179,18 @@ class IppTest {
     }
 
     @Test
+    fun `a landscape job is sent upright, because the paper is fed upright`() = runBlocking {
+        FakeIppPrinter().use { fake ->
+            val link = IppLink()
+            val probe = link.probe(fake.address)
+            val printer = Printer("t", probe.name, Transport.Wifi, fake.address, Protocol.Ipp, probe.caps, probe.ipp)
+            link.print(printer, SampleDoc, PrintJobConfig(printerId = "t", orientation = Orientation.Landscape, color = false, dpi = 72))
+            val pages = PwgReader(ByteArrayInputStream(fake.body)).readDocument().toList()
+            assertEquals(595 to 842, pages[0].widthPixels to pages[0].heightPixels)
+        }
+    }
+
+    @Test
     fun `pages per sheet and the page range decide how many sheets are sent`() = runBlocking {
         FakeIppPrinter().use { fake ->
             val link = IppLink()

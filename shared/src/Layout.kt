@@ -201,11 +201,11 @@ const val SOURCE_DPI = 300
  * (many to a sheet) is loaded at a matching lower resolution, so nine pages cost about what one does.
  * Slow for a PDF: call it off the main thread.
  */
-suspend fun Job.sheetRaster(sheet: Int, dpi: Int): SheetRaster {
+suspend fun Job.sheetRaster(sheet: Int, dpi: Int, turned: Boolean = false): SheetRaster {
     val placed = sheetLayout(cfg, sheet, sizes).associateBy { it.page }
     val images = pagesOn(sheet).associateWith { i ->
         val shown = placed.getValue(i).imgW / max(sizes[i].widthMm, 1f) // how much of its natural size the page gets on this sheet
         renderPage(cfg, doc.page(pageNumbers[i], ceil(dpi * shown).toInt().coerceIn(72, SOURCE_DPI)))
     }
-    return SheetRaster(cfg, sheet, sizes, images, dpi)
+    return SheetRaster(cfg, sheet, sizes, images, dpi, turned)
 }

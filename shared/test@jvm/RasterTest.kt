@@ -30,6 +30,29 @@ class RasterTest {
     }
 
     @Test
+    fun `a turned sheet is the laid-out one rotated a quarter counter-clockwise`() = runBlocking {
+        val job = planJob(PrintJobConfig(orientation = Orientation.Landscape), null, SampleDoc)
+        val plain = job.sheetRaster(0, 30)
+        val turned = job.sheetRaster(0, 30, turned = true)
+        assertEquals(plain.width to plain.height, turned.height to turned.width) // 297 x 210 mm becomes 210 x 297
+        fun all(r: SheetRaster) = ByteArray(r.width * r.height * 3).also { r.fill(0, r.height, false, it) }
+        val a = all(plain)
+        val b = all(turned)
+        var inked = 0
+        for (y in 0 until plain.height) for (x in 0 until plain.width) {
+            val from = (y * plain.width + x) * 3
+            val to = ((plain.width - 1 - x) * turned.width + y) * 3 // laid-out (x, y) lands at output (y, W-1-x)
+            for (c in 0 until 3) assertEquals(a[from + c], b[to + c], "pixel $x,$y channel $c")
+            if (a[from] != 0xFF.toByte()) inked++
+        }
+        assertTrue(inked > 100, "the picture is on the sheet, so this compares something")
+        // And in slices, as the printer's writer asks for it.
+        val slice = ByteArray(10 * turned.width * 3)
+        turned.fill(5, 10, false, slice)
+        assertContentEquals(b.copyOfRange(5 * turned.width * 3, 15 * turned.width * 3), slice)
+    }
+
+    @Test
     fun `the spacing between pictures is really left blank on paper`() = runBlocking {
         suspend fun blankBetween(gapMm: Float): Int {
             val cfg = PrintJobConfig(orientation = Orientation.Portrait, marginMode = MarginMode.None, pagesPerSheet = 2, gapMm = gapMm)
