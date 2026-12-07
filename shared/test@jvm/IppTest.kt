@@ -4,10 +4,12 @@ import com.hp.jipp.encoding.AttributeGroup.Companion.groupOf
 import com.hp.jipp.encoding.IppInputStream
 import com.hp.jipp.encoding.IppOutputStream
 import com.hp.jipp.encoding.IppPacket
+import com.hp.jipp.encoding.KeywordOrName
 import com.hp.jipp.encoding.Resolution
 import com.hp.jipp.encoding.ResolutionUnit
 import com.hp.jipp.encoding.Tag
 import com.hp.jipp.model.Operation
+import com.hp.jipp.model.PrintQuality
 import com.hp.jipp.model.Status
 import com.hp.jipp.model.Types
 import com.hp.jipp.pdl.pwg.PwgReader
@@ -41,8 +43,15 @@ private class FakeIppPrinter(private val formats: List<String> = listOf("image/p
                         Tag.printerAttributes,
                         Types.printerMakeAndModel.of("Fake LaserJet"),
                         Types.colorSupported.of(true),
-                        Types.sidesSupported.of("one-sided", "two-sided-long-edge"),
-                        Types.mediaSupported.of("iso_a4_210x297mm", "na_letter_8.5x11in", "iso_b5_176x250mm", "custom_min_3x5in"),
+                        Types.sidesSupported.of("one-sided", "two-sided-long-edge", "two-sided-short-edge"),
+                        Types.mediaSupported.of("iso_a4_210x297mm", "na_letter_8.5x11in", "iso_b5_176x250mm", "custom_min_3x5in", "custom_max_8.5x14in"),
+                        Types.copiesSupported.of(1..30),
+                        Types.mediaColSupported.of("media-size", "media-size-name", "media-type", "media-source"),
+                        Types.mediaTypeSupported.of(KeywordOrName("auto"), KeywordOrName("stationery"), KeywordOrName("photographic")),
+                        Types.mediaSourceSupported.of(KeywordOrName("auto"), KeywordOrName("tray-1"), KeywordOrName("manual")),
+                        Types.printQualitySupported.of(PrintQuality.draft, PrintQuality.normal, PrintQuality.high),
+                        Types.multipleDocumentHandlingSupported.of("separate-documents-collated-copies", "separate-documents-uncollated-copies"),
+                        Types.mediaTopMarginSupported.of(0, 423),
                         Types.printerResolutionSupported.of(Resolution(72, 72, ResolutionUnit.dotsPerInch), Resolution(300, 300, ResolutionUnit.dotsPerInch)),
                         Types.documentFormatSupported.of(formats),
                         Types.mediaBottomMarginSupported.of(0, 423), // 0 = can print edge to edge
@@ -79,9 +88,12 @@ class IppTest {
 
     @Test
     fun `the printer's media names map onto our paper sizes`() {
-        val found = matchPapers(listOf("iso_a4_210x297mm", "na_letter_8.5x11in", "na_index-4x6_4x6in", "jis_b5_182x257mm", "custom_min_3x5in", "oddball"))
-        assertEquals(listOf(Papers.A4, Papers.Letter, Papers.Photo), found.keys.toList()) // B5, custom range and junk are ignored
+        val found = matchPapers(listOf("iso_a4_210x297mm", "na_letter_8.5x11in", "na_index-4x6_4x6in", "jis_b5_182x257mm", "iso_a4_210x297mm", "custom_min_3x5in", "oddball"))
+        assertEquals(listOf(Papers.A4, Papers.Letter, Papers.Photo), found.keys.toList().take(3))
         assertEquals("na_index-4x6_4x6in", found[Papers.Photo])
+        // A size the app has no name for is added under the printer's, in portrait; custom ranges and junk are not sizes.
+        assertEquals(PaperSize("B5 (JIS)", 182f, 257f), found.keys.toList()[3])
+        assertEquals(4, found.size)
     }
 
     @Test
@@ -90,9 +102,55 @@ class IppTest {
             val p = IppLink().probe(fake.address)
             assertEquals("Fake LaserJet", p.name)
             assertTrue(p.caps.color && p.caps.duplex && p.caps.borderless && p.caps.customMedia)
-            assertEquals(listOf(Papers.A4, Papers.Letter), p.caps.paper)
+            assertEquals(listOf("A4", "Letter", "B5"), p.caps.paper.map { it.name }) // B5 isn't one of the app's own sizes, so it's added under the printer's name
             assertEquals(listOf(72, 300), p.caps.dpi)
             assertEquals("iso_a4_210x297mm", p.ipp!!.media[Papers.A4])
+        }
+    }
+
+    @Test
+    fun `reads everything else the printer offers, so the settings can match it`() = runBlocking {
+        FakeIppPrinter().use { fake ->
+            val c = IppLink().probe(fake.address).caps
+            assertTrue(c.longEdge && c.shortEdge)
+            assertEquals(30, c.maxCopies)
+            assertEquals(4.23f, c.minMarginMm, 0.001f) // the plain edge; the 0 in the list is for borderless
+            assertEquals(listOf(Quality.Draft, Quality.Normal, Quality.High), c.qualities)
+            assertEquals(listOf("stationery", "photographic"), c.mediaTypes) // "auto" is what choosing nothing means
+            assertEquals(listOf("tray-1", "manual"), c.trays)
+            assertTrue(c.collate)
+            // Custom sizes only inside the printer's own limits: a label fits, a 58 mm roll and A3 don't.
+            assertTrue(c.offers(Papers.Label) && !c.offers(Papers.Roll58) && !c.offers(Papers.A3))
+        }
+    }
+
+    @Test
+    fun `sends the paper type, tray, quality, collation and duplex edge that were chosen`() = runBlocking {
+        FakeIppPrinter().use { fake ->
+            val link = IppLink()
+            val probe = link.probe(fake.address)
+            val printer = Printer("t", probe.name, Transport.Wifi, fake.address, Protocol.Ipp, probe.caps, probe.ipp)
+            link.print(
+                printer, SampleDoc,
+                PrintJobConfig(
+                    printerId = "t", copies = 2, collate = false, duplex = true, shortEdge = true, quality = Quality.High,
+                    mediaType = "photographic", tray = "tray-1", color = false, dpi = 72,
+                ),
+            )
+            val job = fake.job!!
+            assertEquals("two-sided-short-edge", job.getValue(Tag.jobAttributes, Types.sides))
+            assertEquals(PrintQuality.high, job.getValue(Tag.jobAttributes, Types.printQuality))
+            assertEquals("separate-documents-uncollated-copies", job.getValue(Tag.jobAttributes, Types.multipleDocumentHandling))
+            assertEquals(null, job.getValue(Tag.jobAttributes, Types.media)) // the size travels inside media-col with its type and tray
+            val col = job.getValue(Tag.jobAttributes, Types.mediaCol)!!
+            assertEquals("iso_a4_210x297mm", col.mediaSizeName?.asString())
+            assertEquals("photographic", col.mediaType?.asString())
+            assertEquals("tray-1", col.mediaSource?.asString())
+
+            // A size the printer has no name for goes out as dimensions (1/100 mm).
+            link.print(printer, SampleDoc, PrintJobConfig(printerId = "t", paper = Papers.Label, color = false, dpi = 72))
+            val size = fake.job!!.getValue(Tag.jobAttributes, Types.mediaCol)!!.mediaSize!!
+            assertEquals(10000 to 15000, size.xDimension to size.yDimension)
         }
     }
 
@@ -176,5 +234,26 @@ class DiscoverTest {
         assertEquals("192.168.1.20", ippAddress("192.168.1.20", 631, ""))
         assertEquals("192.168.1.20:8631/ipp/lp", ippAddress("192.168.1.20", 8631, "/ipp/lp"))
         assertEquals("ipp://192.168.1.20:8631/ipp/lp", ippUri(ippAddress("192.168.1.20", 8631, "ipp/lp")).toString())
+    }
+}
+
+class ProbeTest {
+    private fun probe(vararg attrs: com.hp.jipp.encoding.Attribute<*>) =
+        readProbe(IppPacket(Status.successfulOk, 1, groupOf(Tag.printerAttributes, *attrs)), "x")
+
+    @Test
+    fun `raster resolutions win over the general ones, and nothing is offered that media-col can't carry`() {
+        val p = probe(
+            Types.documentFormatSupported.of("image/pwg-raster"),
+            Types.printerResolutionSupported.of(Resolution(1200, 1200, ResolutionUnit.dotsPerInch)),
+            Types.pwgRasterDocumentResolutionSupported.of(Resolution(300, 300, ResolutionUnit.dotsPerInch), Resolution(600, 600, ResolutionUnit.dotsPerInch)),
+            Types.mediaSupported.of("iso_a4_210x297mm", "custom_min_3x5in", "custom_max_8.5x14in"),
+            Types.mediaTypeSupported.of(KeywordOrName("stationery")),
+            Types.mediaSourceSupported.of(KeywordOrName("tray-1")),
+            Types.printColorModeSupported.of("monochrome"),
+        )
+        assertEquals(listOf(300, 600), p.caps.dpi)
+        assertTrue(p.caps.trays.isEmpty() && p.caps.mediaTypes.isEmpty() && !p.caps.customMedia) // no media-col-supported: it wouldn't understand them
+        assertEquals(setOf("monochrome"), p.ipp!!.colorModes)
     }
 }

@@ -21,8 +21,8 @@ fun pageSizeMm(c: PrintJobConfig): Pair<Float, Float> {
 internal fun marginMm(c: PrintJobConfig, w: Float, h: Float): Float = when {
     c.imageSize == ImageSizes.FullPage -> 0f // edge to edge
     c.marginMode == MarginMode.None -> 0f
-    c.marginMode == MarginMode.Custom -> c.customMarginMm
-    else -> 6f
+    c.marginMode == MarginMode.Custom -> max(c.customMarginMm, c.hardMarginMm)
+    else -> max(6f, c.hardMarginMm)
 }.coerceAtMost(min(w, h) / 2 - 1f)
 
 /** A fixed size turned to match the cell: a landscape cell gets the landscape version. */

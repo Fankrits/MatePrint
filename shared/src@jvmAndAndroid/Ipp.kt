@@ -1,9 +1,14 @@
 package com.fankrits.mateprint
 
+import com.hp.jipp.encoding.Attribute
 import com.hp.jipp.encoding.IppInputStream
 import com.hp.jipp.encoding.IppOutputStream
 import com.hp.jipp.encoding.IppPacket
+import com.hp.jipp.encoding.KeywordOrName
 import com.hp.jipp.encoding.Tag
+import com.hp.jipp.model.MediaCol
+import com.hp.jipp.model.MediaSizeSupported
+import com.hp.jipp.model.PrintQuality
 import com.hp.jipp.model.Types
 import com.hp.jipp.pdl.ColorSpace
 import com.hp.jipp.pdl.OutputSettings
@@ -22,7 +27,9 @@ import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** "192.168.1.20", "host:631" or a full "ipp://host:631/ipp/print" all become the same kind of URI. */
 fun ippUri(address: String): URI {
@@ -40,12 +47,24 @@ internal fun pwgSizeMm(name: String): Pair<Float, Float>? {
     return m.groupValues[1].toFloat() * k to m.groupValues[2].toFloat() * k
 }
 
-/** The sizes this app knows that the printer also offers, with the printer's own name for each. */
+/** "iso_a4_210x297mm" -> "A4", "na_index-4x6_4x6in" -> "Index 4x6", "jis_b5_182x257mm" -> "B5 (JIS)". */
+internal fun paperTitle(name: String): String {
+    val parts = name.split('_')
+    val word = parts.getOrNull(1) ?: return name
+    val title = if (word.length <= 3) word.uppercase() else word.replace('-', ' ').replaceFirstChar { it.uppercase() }
+    return if (parts[0] == "jis") "$title (JIS)" else title
+}
+
+/** Every size the printer lists, with its own name for each. Sizes this app already knows keep their names; others are named after the printer's. */
 internal fun matchPapers(media: List<String>): Map<PaperSize, String> {
     val out = LinkedHashMap<PaperSize, String>()
     for (name in media) {
-        val (w, h) = pwgSizeMm(name) ?: continue
-        Papers.all.firstOrNull { abs(it.widthMm - w) < 1.5f && abs(it.heightMm - h) < 1.5f }?.let { out.putIfAbsent(it, name) }
+        val (a, b) = pwgSizeMm(name) ?: continue
+        val w = min(a, b)
+        val h = max(a, b)
+        fun same(p: PaperSize) = abs(p.widthMm - w) < 1.5f && abs(p.heightMm - h) < 1.5f
+        if (out.keys.any(::same)) continue
+        out[Papers.all.firstOrNull(::same) ?: PaperSize(paperTitle(name), w, h)] = name
     }
     return out
 }
@@ -75,26 +94,84 @@ object HttpIpp : IppClientTransport {
     }
 }
 
+/** "custom_min_3x5in" and "custom_max_8.5x14in" -> the sizes in between; for printers that give names but no media-size-supported. */
+internal fun customRangeFromNames(names: List<String>): SizeRange? {
+    fun size(kind: String) = names.firstOrNull { it.startsWith("custom_${kind}_") }?.let { pwgSizeMm(it.replaceFirst("custom_${kind}_", "x_")) }
+    val (minW, minH) = size("min") ?: return null
+    val (maxW, maxH) = size("max") ?: return null
+    return SizeRange(minW, minH, maxW, maxH)
+}
+
+/** media-size-supported lists ranges (in 1/100 mm) for the sizes a printer will make up; null when it has none. */
+private fun customRangeFromSizes(sizes: List<MediaSizeSupported>): SizeRange? {
+    val ranged = sizes.mapNotNull { s -> s.xDimension?.let { x -> s.yDimension?.let { y -> x to y } } }.filter { (x, y) -> !x.simpleInt || !y.simpleInt }
+    if (ranged.isEmpty()) return null
+    fun mm(v: Int) = v / 100f
+    return SizeRange(
+        mm(ranged.minOf { it.first.start }), mm(ranged.minOf { it.second.start }),
+        mm(ranged.maxOf { it.first.endInclusive }), mm(ranged.maxOf { it.second.endInclusive }),
+    )
+}
+
 internal fun readProbe(resp: IppPacket, address: String): Probe {
     val g = Tag.printerAttributes
     val mediaNames = resp.getValues(g, Types.mediaSupported).map { it.asString() }
     val media = matchPapers(mediaNames)
     val sides = resp.getValues(g, Types.sidesSupported)
-    val dpi = resp.getValues(g, Types.printerResolutionSupported).map { it.crossFeedResolution }.distinct().sorted()
     val formats = resp.getValues(g, Types.documentFormatSupported).toSet()
+    // What we send is PWG-Raster whenever it's accepted, so the resolutions that count are the ones it lists for raster.
+    val rasterDpi = if ("image/pwg-raster" in formats) resp.getValues(g, Types.pwgRasterDocumentResolutionSupported).map { it.crossFeedResolution } else emptyList()
+    val dpi = rasterDpi.ifEmpty { resp.getValues(g, Types.printerResolutionSupported).map { it.crossFeedResolution } }.distinct().sorted()
     val colorModes = resp.getValues(g, Types.printColorModeSupported)
+    // Margins come per side, in 1/100 mm, across all the sizes: a 0 somewhere means edge-to-edge is possible, the smallest other value is the plain unprintable edge.
+    val margins = listOf(Types.mediaBottomMarginSupported, Types.mediaTopMarginSupported, Types.mediaLeftMarginSupported, Types.mediaRightMarginSupported)
+        .map { resp.getValues(g, it) }.filter { it.isNotEmpty() }
+    // Types, trays and made-up sizes all travel in media-col, so a printer that doesn't list its members is offered none of them.
+    val col = resp.getValues(g, Types.mediaColSupported)
+    val range = if ("media-size" in col) customRangeFromSizes(resp.getValues(g, Types.mediaSizeSupported)) ?: customRangeFromNames(mediaNames) else null
+    val handling = resp.getValues(g, Types.multipleDocumentHandlingSupported)
+    val long = "two-sided-long-edge" in sides
+    val short = "two-sided-short-edge" in sides
     val caps = PrinterCapabilities(
         thermal = false,
         color = resp.getValue(g, Types.colorSupported) ?: ("color" in colorModes),
-        duplex = "two-sided-long-edge" in sides,
-        borderless = 0 in resp.getValues(g, Types.mediaBottomMarginSupported),
-        customMedia = mediaNames.any { it.startsWith("custom_") },
+        duplex = long || short,
+        longEdge = long || !short,
+        shortEdge = short,
+        borderless = margins.isNotEmpty() && margins.all { 0 in it },
+        minMarginMm = (margins.maxOfOrNull { m -> m.filter { it > 0 }.minOrNull() ?: 0 } ?: 0) / 100f,
+        customMedia = range != null,
+        customRange = range,
         paper = media.keys.toList().ifEmpty { listOf(Papers.A4) },
         dpi = dpi.ifEmpty { listOf(300) },
+        maxCopies = (resp.getValue(g, Types.copiesSupported)?.last ?: 99).coerceIn(1, 99),
+        qualities = Quality.entries.filter { q -> resp.getValues(g, Types.printQualitySupported).any { it.code == q.ipp } },
+        mediaTypes = if ("media-type" in col) resp.getValues(g, Types.mediaTypeSupported).map { it.asString() }.filter { it != "auto" } else emptyList(),
+        trays = if ("media-source" in col) resp.getValues(g, Types.mediaSourceSupported).map { it.asString() }.filter { it != "auto" } else emptyList(),
+        collate = "separate-documents-collated-copies" in handling && "separate-documents-uncollated-copies" in handling,
     )
     // "Brother DCP-L3560CDW series" says more than the device's own name ("BRW…").
     val name = resp.getValue(g, Types.printerMakeAndModel)?.asString() ?: resp.getValue(g, Types.printerName)?.asString() ?: address
-    return Probe(name, caps, IppExtras(media, formats, resp.getValue(g, Types.pwgRasterDocumentSheetBack) ?: "normal"))
+    return Probe(name, caps, IppExtras(media, formats, resp.getValue(g, Types.pwgRasterDocumentSheetBack) ?: "normal", colorModes.toSet()))
+}
+
+/**
+ * The paper for a job: a plain `media` name when the printer has one for the size and no type or tray was picked, otherwise a
+ * `media-col` that names the size (or gives its dimensions, for a size the printer makes up) and carries the type and tray.
+ */
+private fun mediaOf(printer: Printer, e: PrintJobConfig): Attribute<*>? {
+    val name = printer.ipp?.media?.get(e.paper)
+    if (name != null && e.mediaType == null && e.tray == null) return Types.media.of(name)
+    if (name == null && !printer.caps.customMedia) return null
+    fun hundredths(mm: Float) = (mm * 100).roundToInt()
+    return Types.mediaCol.of(
+        MediaCol(
+            mediaSizeName = name?.let { KeywordOrName(it) },
+            mediaSize = if (name == null) MediaCol.MediaSize(hundredths(min(e.paper.widthMm, e.paper.heightMm)), hundredths(max(e.paper.widthMm, e.paper.heightMm))) else null,
+            mediaType = e.mediaType?.let { KeywordOrName(it) },
+            mediaSource = e.tray?.let { KeywordOrName(it) },
+        ),
+    )
 }
 
 class IppLink : PrinterLink {
@@ -139,7 +216,7 @@ class IppLink : PrinterLink {
                 } as RenderablePage
             }.iterator()
         }
-        val sides = if (e.duplex) "two-sided-long-edge" else "one-sided"
+        val sides = if (!e.duplex) "one-sided" else if (e.shortEdge) "two-sided-short-edge" else "two-sided-long-edge"
         // Built before connecting, so a problem with the pages shows up as itself and not as a dropped connection.
         val pdf = if (raster) null else renderPdf(job, min(e.dpi, SOURCE_DPI)) ?: error("Sending PDFs isn't available on this platform yet.")
         val uri = ippUri(printer.address)
@@ -153,9 +230,13 @@ class IppLink : PrinterLink {
                 listOfNotNull(
                     Types.copies.of(e.copies),
                     Types.sides.of(sides),
-                    Types.printColorMode.of(if (e.color) "color" else "monochrome"),
+                    (if (e.color) "color" else "monochrome").takeIf { ipp.colorModes.isEmpty() || it in ipp.colorModes }?.let { Types.printColorMode.of(it) },
                     Types.printScaling.of("none"), // already laid out to the sheet; the printer must not rescale
-                    ipp.media[e.paper]?.let { Types.media.of(it) },
+                    mediaOf(printer, e),
+                    e.quality?.let { q -> PrintQuality.all[q.ipp]?.let { Types.printQuality.of(it) } },
+                    if (printer.caps.collate && e.copies > 1) {
+                        Types.multipleDocumentHandling.of(if (e.collate) "separate-documents-collated-copies" else "separate-documents-uncollated-copies")
+                    } else null,
                 ),
             )
             .build()

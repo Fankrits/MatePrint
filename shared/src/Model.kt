@@ -21,8 +21,25 @@ object Papers {
     val Roll58 = PaperSize("58 mm roll", 58f, 150f)
     val Roll80 = PaperSize("80 mm roll", 80f, 150f)
     val Label = PaperSize("Label 100×150 mm", 100f, 150f)
-    val all = listOf(A4, A5, Letter, Photo, Roll58, Roll80, Label)
+    val A3 = PaperSize("A3", 297f, 420f)
+    val A6 = PaperSize("A6", 105f, 148f)
+    val Legal = PaperSize("Legal", 215.9f, 355.6f)
+    val Executive = PaperSize("Executive", 184.2f, 266.7f)
+    val Tabloid = PaperSize("Tabloid", 279.4f, 431.8f)
+    val Photo5x7 = PaperSize("Photo 5×7 in", 127f, 177.8f)
+    val all = listOf(A4, A5, Letter, Legal, A3, A6, Executive, Tabloid, Photo, Photo5x7, Roll58, Roll80, Label)
 }
+
+/** The widths and lengths (mm) a printer accepts for a size it has no name for. */
+@Serializable
+data class SizeRange(val minW: Float, val minH: Float, val maxW: Float, val maxH: Float) {
+    /** Half a millimetre of slack, because 8.5 in turned into mm is not exactly the 215.9 a size is listed with. */
+    operator fun contains(p: PaperSize) = p.widthMm in (minW - 0.5f)..(maxW + 0.5f) && p.heightMm in (minH - 0.5f)..(maxH + 0.5f)
+}
+
+/** IPP print-quality, as the printer lists it. Not choosing one leaves the printer's own default. */
+@Serializable
+enum class Quality(val label: String, val ipp: Int) { Draft("Draft", 3), Normal("Normal", 4), High("High", 5) }
 
 /** What the printer itself does. Anything not listed here is an app-side transform or a fallback. */
 @Serializable
@@ -36,11 +53,35 @@ data class PrinterCapabilities(
     val dpi: List<Int>,
     /** Writes a file instead of printing on paper, so duplex and copies mean nothing. */
     val file: Boolean = false,
-)
+    // Everything below is what only a real printer reports; the defaults are what older saved printers get.
+    /** [duplex] means either edge; these say which. */
+    val longEdge: Boolean = true,
+    val shortEdge: Boolean = false,
+    val maxCopies: Int = 99,
+    /** The widest unprintable edge in mm; 0 when the printer says nothing. */
+    val minMarginMm: Float = 0f,
+    /** With [customMedia]: the sizes it takes besides [paper]. Null means any. */
+    val customRange: SizeRange? = null,
+    val qualities: List<Quality> = emptyList(),
+    /** IPP keywords such as "stationery" or "photographic", and the printer's input trays such as "tray-1". */
+    val mediaTypes: List<String> = emptyList(),
+    val trays: List<String> = emptyList(),
+    /** Can sort several copies of a multi-page job (1 2 3, 1 2 3) rather than stack them (1 1, 2 2, 3 3). */
+    val collate: Boolean = false,
+) {
+    /** A size the printer can print on: one it lists, or one inside its custom range. */
+    fun offers(p: PaperSize) = p in paper || (customMedia && (customRange?.contains(p) ?: true))
+}
 
 /** What only an IPP printer tells us: its own names for our paper sizes, the formats it accepts, how it flips duplex. */
 @Serializable
-data class IppExtras(val media: Map<PaperSize, String>, val formats: Set<String>, val sheetBack: String = "normal")
+data class IppExtras(
+    val media: Map<PaperSize, String>,
+    val formats: Set<String>,
+    val sheetBack: String = "normal",
+    /** The print-color-mode values it lists; empty when it doesn't say, which means send either. */
+    val colorModes: Set<String> = emptySet(),
+)
 
 @Serializable
 data class Printer(
@@ -116,12 +157,22 @@ data class PrintJobConfig(
     val pageRange: String = "",
     val copies: Int = 1,
     val duplex: Boolean = false,
+    /** Which edge a two-sided sheet flips on; only matters while [duplex] is on. */
+    val shortEdge: Boolean = false,
     val color: Boolean = true,
     val dither: Dither = Dither.Grayscale,
     /** -100..100, same scale as kmp-printer's ESCPosImageHelper.adjustLevels. */
     val contrast: Int = 0,
     val brightness: Int = 0,
     val dpi: Int = 300,
+    /** Null leaves it to the printer. */
+    val quality: Quality? = null,
+    /** IPP keywords from the printer's own lists; null leaves it to the printer. */
+    val mediaType: String? = null,
+    val tray: String? = null,
+    val collate: Boolean = true,
+    /** Set by the printer's limits, never by the person: the edge it can't print on, in mm. */
+    val hardMarginMm: Float = 0f,
     val density: Int = 4,
     val cutAfter: Boolean = true,
 )

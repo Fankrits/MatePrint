@@ -16,7 +16,30 @@ class PrintLogicTest {
     }
 
     @Test
-    fun `thermal printer falls back and says so`() {
+    fun `settings the printer doesn't list are dropped, and its own limits are applied`() {
+        val caps = office.copy(
+            maxCopies = 5, shortEdge = true, longEdge = false, qualities = listOf(Quality.Normal), mediaTypes = listOf("stationery"),
+            trays = listOf("tray-1"), minMarginMm = 8f, customMedia = true, customRange = SizeRange(76f, 127f, 216f, 356f),
+        )
+        val cfg = PrintJobConfig(
+            copies = 20, duplex = true, quality = Quality.High, mediaType = "glossy", tray = "tray-9", marginMode = MarginMode.Custom,
+            customMarginMm = 2f, paper = Papers.Roll58,
+        )
+        val e = cfg.effectiveFor(caps)
+        assertEquals(5, e.copies)
+        assertEquals(true, e.duplex && e.shortEdge) // it only flips on the short edge
+        assertEquals(null, e.quality)
+        assertEquals(null, e.mediaType)
+        assertEquals(null, e.tray)
+        assertEquals(8f, e.customMarginMm)
+        assertEquals(Papers.A4, e.paper) // a 58 mm roll is outside its custom range
+        assertEquals(Papers.Label, PrintJobConfig(paper = Papers.Label).effectiveFor(caps).paper) // inside it
+        assertEquals(Quality.Normal, cfg.copy(quality = Quality.Normal).effectiveFor(caps).quality)
+        assertEquals(8f, marginMm(PrintJobConfig(hardMarginMm = 8f), 210f, 297f)) // the plain 6 mm margin can't be smaller than the printer's edge
+    }
+
+    @Test
+    fun `thermal printer falls back quietly`() {
         val cfg = PrintJobConfig(duplex = true, marginMode = MarginMode.None, dpi = 600)
         val e = cfg.effectiveFor(receipt)
         assertEquals(false, e.color)
@@ -24,8 +47,7 @@ class PrintLogicTest {
         assertEquals(203, e.dpi)
         assertEquals(Papers.Roll58, e.paper) // A4 isn't a roll size
         assertEquals(Dither.FloydSteinberg, e.dither)
-        // color, duplex, paper, dpi, dither (borderless IS supported on this printer)
-        assertEquals(5, preflightHints(cfg, receipt, SampleDoc).size)
+        assertTrue(preflightHints(cfg, receipt, SampleDoc).isEmpty()) // the panel only offers what it can do, so no warnings
     }
 
     @Test
@@ -72,7 +94,7 @@ class PrintLogicTest {
         val cfg = PrintJobConfig(imageSize = ImageSizes.FullPage)
         val photo = DemoPrinters.first { it.id == "photo" }.caps
         assertEquals(ImageSizes.Auto, cfg.effectiveFor(office).imageSize)
-        assertEquals(1, preflightHints(cfg, office, SampleDoc).size)
+        assertTrue(preflightHints(cfg, office, SampleDoc).isEmpty())
         assertEquals(ImageSizes.FullPage, cfg.effectiveFor(photo).imageSize)
         assertTrue(preflightHints(cfg, photo, SampleDoc).isEmpty())
     }
@@ -117,8 +139,7 @@ class PrintLogicTest {
         assertEquals(MarginMode.None, e.marginMode) // a file has no unprintable edge
         assertEquals(Papers.Roll58, e.paper) // any size at all
         assertEquals(300, e.dpi) // the nearest resolution the PDF offers
-        // Only the resolution deserves a note: "no duplex unit" would be nonsense for a file.
-        assertEquals(listOf("600 dpi isn't supported — using 300 dpi."), preflightHints(cfg, PdfCaps, SampleDoc))
+        assertTrue(preflightHints(cfg, PdfCaps, SampleDoc).isEmpty())
         assertTrue(featureRows(PdfCaps).none { it.name == "Duplex" })
     }
 

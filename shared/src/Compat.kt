@@ -1,6 +1,7 @@
 package com.fankrits.mateprint
 
 import kotlin.math.abs
+import kotlin.math.max
 
 enum class Support(val label: String) { Native("Printer"), AppSide("App-side"), Unsupported("Not available") }
 
@@ -10,11 +11,19 @@ data class FeatureRow(val name: String, val support: Support, val note: String)
 fun PrintJobConfig.effectiveFor(caps: PrinterCapabilities?): PrintJobConfig {
     if (caps == null) return this
     val dpiFixed = if (dpi in caps.dpi) dpi else caps.dpi.minByOrNull { abs(it - dpi) } ?: dpi
+    val twoSided = duplex && caps.duplex
     val e = copy(
         color = color && caps.color,
-        duplex = duplex && caps.duplex,
+        duplex = twoSided,
+        shortEdge = twoSided && caps.shortEdge && (shortEdge || !caps.longEdge),
+        copies = copies.coerceIn(1, caps.maxCopies),
+        quality = quality?.takeIf { it in caps.qualities },
+        mediaType = mediaType?.takeIf { it in caps.mediaTypes },
+        tray = tray?.takeIf { it in caps.trays },
+        hardMarginMm = caps.minMarginMm,
+        customMarginMm = max(customMarginMm, caps.minMarginMm),
         marginMode = if (marginMode == MarginMode.None && !caps.borderless) MarginMode.Default else marginMode,
-        paper = if (paper in caps.paper || caps.customMedia) paper else caps.paper.first(),
+        paper = if (caps.offers(paper)) paper else caps.paper.firstOrNull() ?: Papers.A4,
         dpi = dpiFixed,
         imageSize = if (imageSize == ImageSizes.FullPage && !caps.borderless) ImageSizes.Auto else imageSize,
     )
@@ -31,26 +40,17 @@ fun PrintJobConfig.summary(): String = buildString {
     if (pagesPerSheet > 1) append(" · $pagesPerSheet-up")
 }
 
-/** One line per setting the printer can't honour, saying what will happen instead. */
+/** Notes about the document itself. Printer limits aren't listed: the settings panel only offers what the printer can do. */
 fun preflightHints(cfg: PrintJobConfig, caps: PrinterCapabilities?, doc: Doc): List<String> {
     if (caps == null) return emptyList()
     val job = planJob(cfg, caps, doc)
     val e = job.cfg
     return buildList {
-        if (cfg.color && !e.color) {
-            add(if (caps.thermal) "Thermal printers print one color — output becomes black & white." else "This printer is monochrome — color is converted to grayscale.")
-        }
-        if (cfg.duplex && !e.duplex && !caps.file) add("No duplex unit — prints single-sided.")
-        // Full page is edge to edge too, so both settings fall back for the same reason.
-        if (cfg.marginMode != e.marginMode || cfg.imageSize != e.imageSize) add("Borderless isn't supported — the printer's default margins apply.")
-        if (cfg.paper != e.paper) add("${cfg.paper.name} isn't offered by this printer — it will print on ${e.paper.name}.")
         if (e.imageSize.fixed) {
             val (cw, ch) = cellMm(e, job.sizes.firstOrNull())
             val (w, h) = e.imageSize.orientedTo(cw, ch)
             if (w > cw + 0.5f || h > ch + 0.5f) add("${e.imageSize.name} doesn't fit on ${e.paper.name} — it will be scaled down to fit.")
         }
-        if (cfg.dpi != e.dpi) add("${cfg.dpi} dpi isn't supported — using ${e.dpi} dpi.")
-        if (cfg.dither != e.dither) add("Thermal heads are 1-bit — grayscale is dithered with Floyd–Steinberg.")
         if (cfg.pageRange.isNotBlank() && parsePageRange(cfg.pageRange, doc.count) == null) {
             add("\"${cfg.pageRange.trim()}\" doesn't match any of this document's ${doc.count} pages — every page will print.")
         }

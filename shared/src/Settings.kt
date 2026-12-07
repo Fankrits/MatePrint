@@ -63,6 +63,7 @@ import com.fankrits.mateprint.resources.ic_close
 import com.fankrits.mateprint.resources.ic_remove
 import org.jetbrains.compose.resources.painterResource
 import kotlinx.coroutines.delay
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Tap selects the profile; the X on a selected one deselects it; hold for Rename / Delete. */
@@ -121,11 +122,12 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
     val eff = cfg.effectiveFor(caps)
     val file = caps?.file == true // Save as PDF: no duplex unit, no copies
     fun edit(f: PrintJobConfig.() -> PrintJobConfig) { vm.config = vm.config.f() }
-    // Options this printer reports it can't do are hidden (duplex) or greyed out (the rest), the way the system print dialog does.
+    // Options this printer can't do are not offered at all, so there is nothing to warn about.
     val canDuplex = !file && caps?.duplex != false
     val canBorderless = caps?.borderless != false
-    // A saved profile or an earlier printer may have left duplex on; the toggle is gone, so switch it off rather than strand it.
-    LaunchedEffect(cfg.duplex, canDuplex) { if (cfg.duplex && !canDuplex) edit { copy(duplex = false) } }
+    val canColor = caps?.color != false
+    // A saved profile or an earlier printer may have left an unsupported value in; snap it to what this printer does.
+    LaunchedEffect(cfg, caps) { eff.copy(hardMarginMm = cfg.hardMarginMm).let { if (it != cfg) vm.config = it } }
 
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
@@ -144,19 +146,22 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        // Sizes this printer offers come first; the rest stay selectable and get a pre-flight hint.
-        val papers = if (caps == null) Papers.all else Papers.all.sortedBy { it !in caps.paper }
+        val papers = if (caps == null) Papers.all else (caps.paper + Papers.all.filter { caps.offers(it) }).distinct() // its own sizes first, then the ones it can make up
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(papers) { p -> FilterChip(selected = p == cfg.paper, onClick = { edit { copy(paper = p) } }, label = { Text(p.name) }) }
         }
+        if (caps != null && caps.mediaTypes.isNotEmpty()) ChipChoice("Paper type", listOf(null) + caps.mediaTypes, cfg.mediaType, { it?.pretty() ?: "Printer default" }, scroll = true) { edit { copy(mediaType = it) } }
+        if (caps != null && caps.trays.isNotEmpty()) ChipChoice("Paper tray", listOf(null) + caps.trays, cfg.tray, { it?.pretty() ?: "Automatic" }, scroll = true) { edit { copy(tray = it) } }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(2f), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                ToggleButton(eff.color, { edit { copy(color = true) } }, Modifier.weight(1f), enabled = caps?.color != false, shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()) { Text("Color") }
-                ToggleButton(!eff.color, { edit { copy(color = false) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()) { Text("B&W") }
+                if (canColor) ToggleButton(eff.color, { edit { copy(color = true) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()) { Text("Color") }
+                if (canColor) ToggleButton(!eff.color, { edit { copy(color = false) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()) { Text("B&W") }
             }
             if (canDuplex) ToggleButton(cfg.duplex, { edit { copy(duplex = it) } }, Modifier.weight(1f)) { Text("Duplex") }
         }
+        // Only worth asking when the printer can flip either way.
+        if (cfg.duplex && caps != null && caps.longEdge && caps.shortEdge) SegmentedChoice("Flip on", listOf(false, true), eff.shortEdge, { if (it) "Short edge" else "Long edge" }) { edit { copy(shortEdge = it) } }
 
         HorizontalDivider()
 
@@ -165,18 +170,19 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
             Text("Copies", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             FilledTonalIconButton(onClick = { edit { copy(copies = copies - 1) } }, enabled = cfg.copies > 1) { MIcon(Res.drawable.ic_remove, "Fewer copies") }
             Text("${cfg.copies}", Modifier.widthIn(min = 44.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            FilledTonalIconButton(onClick = { edit { copy(copies = copies + 1) } }, enabled = cfg.copies < 99) { MIcon(Res.drawable.ic_add, "More copies") }
+            FilledTonalIconButton(onClick = { edit { copy(copies = copies + 1) } }, enabled = cfg.copies < (caps?.maxCopies ?: 99)) { MIcon(Res.drawable.ic_add, "More copies") }
         }
+        if (!file && caps?.collate == true && cfg.copies > 1) SwitchRow("Collate copies", cfg.collate) { edit { copy(collate = it) } }
         PagesPerSheet(cfg.pagesPerSheet) { edit { copy(pagesPerSheet = it) } }
         if (cfg.pagesPerSheet > 1) {
             LabeledSlider("Spacing", cfg.gapMm, 0f..20f, "${cfg.gapMm.roundToInt()} mm") { edit { copy(gapMm = it.roundToInt().toFloat()) } }
         }
-        ChipChoice("Image size", ImageSizes.all, cfg.imageSize, { it.name }, scroll = true, enabled = { canBorderless || it != ImageSizes.FullPage }) { edit { copy(imageSize = it) } }
+        ChipChoice("Image size", ImageSizes.all.filter { canBorderless || it != ImageSizes.FullPage }, cfg.imageSize, { it.name }, scroll = true) { edit { copy(imageSize = it) } }
         SegmentedChoice("Scaling", Scaling.entries, cfg.scaling, { it.label }) { edit { copy(scaling = it) } }
         SegmentedChoice("Orientation", Orientation.entries, cfg.orientation, { it.label }) { edit { copy(orientation = it) } }
-        SegmentedChoice("Margins", MarginMode.entries, cfg.marginMode, { it.label }, enabled = { canBorderless || it != MarginMode.None }) { edit { copy(marginMode = it) } }
+        SegmentedChoice("Margins", MarginMode.entries.filter { canBorderless || it != MarginMode.None }, cfg.marginMode, { it.label }) { edit { copy(marginMode = it) } }
         if (cfg.marginMode == MarginMode.Custom) {
-            LabeledSlider("Margin", cfg.customMarginMm, 0f..30f, "${cfg.customMarginMm.roundToInt()} mm") { edit { copy(customMarginMm = it.roundToInt().toFloat()) } }
+            LabeledSlider("Margin", cfg.customMarginMm, ceil(eff.hardMarginMm)..30f, "${cfg.customMarginMm.roundToInt()} mm") { edit { copy(customMarginMm = it.roundToInt().toFloat()) } }
         }
         ChipChoice("Position", Position.entries, cfg.position, { it.label }, scroll = true) { edit { copy(position = it) } }
         OutlinedTextField(
@@ -189,8 +195,9 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
         )
 
         Heading("Quality")
+        if (caps != null && caps.qualities.isNotEmpty()) ChipChoice("Print quality", listOf(null) + caps.qualities, cfg.quality, { it?.label ?: "Printer default" }) { edit { copy(quality = it) } }
         ChipChoice("Resolution", caps?.dpi ?: listOf(203, 300, 600, 1200), eff.dpi, { "$it dpi" }) { edit { copy(dpi = it) } }
-        if (!eff.color) ChipChoice("Dithering", Dither.entries, cfg.dither, { it.label }) { edit { copy(dither = it) } }
+        if (!eff.color) ChipChoice("Dithering", Dither.entries.filter { caps?.thermal != true || it != Dither.Grayscale }, cfg.dither, { it.label }) { edit { copy(dither = it) } }
         LabeledSlider("Contrast", cfg.contrast.toFloat(), -100f..100f, "${cfg.contrast}") { edit { copy(contrast = it.roundToInt()) } }
         LabeledSlider("Brightness", cfg.brightness.toFloat(), -100f..100f, "${cfg.brightness}") { edit { copy(brightness = it.roundToInt()) } }
 
@@ -201,6 +208,9 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** "bypass-tray" -> "Bypass tray". */
+private fun String.pretty() = replace('-', ' ').replaceFirstChar { it.uppercase() }
 
 @Composable
 private fun Heading(text: String) =
