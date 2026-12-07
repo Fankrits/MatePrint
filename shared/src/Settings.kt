@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fankrits.mateprint.resources.Res
@@ -207,6 +208,7 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
             LabeledSlider("Density", cfg.density.toFloat(), 1f..8f, "${cfg.density}", steps = 6) { edit { copy(density = it.roundToInt()) } }
             SwitchRow("Cut after printing", cfg.cutAfter) { edit { copy(cutAfter = it) } }
         }
+        if (printer?.ipp?.pinSupported == true) PinField(vm.pin, printer.ipp.pinMaxLength) { vm.pin = it }
     }
 }
 
@@ -310,4 +312,21 @@ private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPoin
         // ...and a drag moves the thumb itself, because the copy above is skipped while dragging.
         Slider(state, onValueChange = { state.value = it; onChange(it) })
     }
+}
+
+@Composable
+private fun PinField(pin: String, maxLength: Int, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = pin,
+        onValueChange = { typed ->
+            val digits = typed.filter { it.isDigit() }
+            onChange(if (maxLength > 0) digits.take(maxLength) else digits)
+        },
+        label = { Text("PIN to release at the printer") },
+        supportingText = { Text("The job waits on the printer until you type this PIN there.") },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }

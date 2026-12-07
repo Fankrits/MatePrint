@@ -56,7 +56,16 @@ class PrintViewModel(
     private val link: PrinterLink? = platformPrinterLink(),
     private val system: SystemPrint? = platformSystemPrint(),
 ) : ViewModel() {
-    var config by mutableStateOf(PrintJobConfig(printerId = PdfPrinter.id)) // the one destination that works with nothing set up
+    private var _config by mutableStateOf(PrintJobConfig(printerId = PdfPrinter.id)) // the one destination that works with nothing set up
+    var config: PrintJobConfig
+        get() = _config
+        set(value) {
+            if (value.printerId != _config.printerId) pin = ""
+            _config = value
+        }
+
+    /** Transient release PIN for printers that support PIN printing; never saved, cleared after printing or switching printers. */
+    var pin by mutableStateOf("")
 
     val profiles = mutableStateListOf<Profile>()
 
@@ -215,13 +224,15 @@ class PrintViewModel(
         val d = checkNotNull(doc) { "Open a file first." }
         check(!busy) { "Wait for the current job to finish." }
         busy = true
+        val pinToUse = pin.takeIf { it.isNotEmpty() }
         try {
             if (p.protocol == Protocol.System) {
                 val job = planJob(config, p.caps, d)
                 return checkNotNull(system) { "This device has no print dialog to open." }.print(job, pdf(job))
             }
-            return checkNotNull(link) { "Printing isn't available on this platform yet." }.print(p, d, config)
+            return checkNotNull(link) { "Printing isn't available on this platform yet." }.print(p, d, config, pinToUse)
         } finally {
+            pin = ""
             busy = false
         }
     }

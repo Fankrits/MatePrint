@@ -168,6 +168,7 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
     )
     // "Brother DCP-L3560CDW series" says more than the device's own name ("BRW…").
     val name = resp.getValue(g, Types.printerMakeAndModel)?.asString() ?: resp.getValue(g, Types.printerName)?.asString() ?: address
+    val maxPin = (resp.getValue(g, Types.jobPasswordSupported) ?: 0).coerceAtLeast(0)
     val extras = IppExtras(
         media, formats, resp.getValue(g, Types.pwgRasterDocumentSheetBack) ?: "normal", colorModes.toSet(),
         operations = resp.getValues(g, Types.operationsSupported).map { it.name.lowercase() }.toSet(),
@@ -178,8 +179,10 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
         moreInfo = resp.getValue(g, Types.printerMoreInfo)?.toString(),
         finishings = finishings,
         mediaReady = resp.getValues(g, Types.mediaReady).map { it.asString() }.toSet(),
-        pinSupported = (resp.getValue(g, Types.jobPasswordSupported) ?: 0) > 0,
+        pinSupported = maxPin > 0,
         identify = resp.getValues(g, Types.identifyActionsSupported).isNotEmpty(),
+        pinMaxLength = maxPin,
+        pinEncryptions = resp.getValues(g, Types.jobPasswordEncryptionSupported).map { it.asString() }.filter { it.isNotBlank() },
     )
     return Probe(name, caps, extras)
 }
@@ -204,8 +207,11 @@ private fun mediaOf(printer: Printer, e: PrintJobConfig): Attribute<*>? {
 }
 
 /** Job-template attributes shared by Print-Job, Create-Job and Validate-Job. */
-internal fun jobAttributes(printer: Printer, e: PrintJobConfig, ipp: IppExtras): List<Attribute<*>> {
+internal fun jobAttributes(printer: Printer, e: PrintJobConfig, ipp: IppExtras, pin: String? = null): List<Attribute<*>> {
     val sides = if (!e.duplex) "one-sided" else if (e.shortEdge) "two-sided-short-edge" else "two-sided-long-edge"
+    val cleanPin = pin?.takeIf { ipp.pinSupported && it.isNotEmpty() }?.let {
+        if (ipp.pinMaxLength > 0) it.take(ipp.pinMaxLength) else it
+    }
     return listOfNotNull(
         Types.copies.of(e.copies),
         Types.sides.of(sides),
@@ -217,6 +223,8 @@ internal fun jobAttributes(printer: Printer, e: PrintJobConfig, ipp: IppExtras):
             Types.multipleDocumentHandling.of(if (e.collate) "separate-documents-collated-copies" else "separate-documents-uncollated-copies")
         } else null,
         e.finishing?.takeIf { it in ipp.finishings }?.let { Types.finishings.of(Finishing.all[it] ?: Finishing(it, "option-$it")) },
+        cleanPin?.let { Types.jobPassword.of(it.encodeToByteArray()) },
+        cleanPin?.let { Types.jobPasswordEncryption.of(ipp.pinEncryptions.firstOrNull() ?: "none") },
     )
 }
 
@@ -417,7 +425,7 @@ class IppLink(
         }
     }
 
-    override suspend fun print(printer: Printer, doc: Doc, cfg: PrintJobConfig): String = network(printer.address) {
+    override suspend fun print(printer: Printer, doc: Doc, cfg: PrintJobConfig, pin: String?): String = network(printer.address) {
         val ipp = checkNotNull(printer.ipp) { "${printer.name} isn't an IPP printer." }
         // PWG-Raster streams one sheet at a time, so it comes first. A printer that only takes PDF gets the same sheets as a PDF.
         // ponytail: printers that take only Apple Raster (URF) or JPEG would need another encoder.
@@ -428,7 +436,7 @@ class IppLink(
         val e = job.cfg
         val uri = ippUri(printer.address)
         val format = if (raster) "image/pwg-raster" else "application/pdf"
-        val attrs = jobAttributes(printer, e, ipp)
+        val attrs = jobAttributes(printer, e, ipp, pin)
         if ("validate-job" in ipp.operations) {
             val v = sendHttp(
                 uri,

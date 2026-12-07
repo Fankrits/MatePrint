@@ -98,6 +98,8 @@ data class IppExtras(
     val mediaReady: Set<String> = emptySet(),
     val pinSupported: Boolean = false,
     val identify: Boolean = false,
+    val pinMaxLength: Int = 0,
+    val pinEncryptions: List<String> = emptyList(),
 )
 
 @Serializable
