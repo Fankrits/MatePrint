@@ -1,23 +1,29 @@
 # MatePrint
 
-Print photos and PDFs from Android or a desktop, to a network printer or to a PDF file. One Kotlin Multiplatform
-codebase, with a Compose Multiplatform UI in plain Material 3, built with the
-[Kotlin Toolchain](https://kotlin-toolchain.org/latest/).
+Print photos and PDFs from Android, an iPhone or iPad, or a desktop computer: to a network printer, to any printer the
+device already knows, or to a PDF file. One Kotlin Multiplatform codebase, with a Compose Multiplatform UI in plain
+Material 3, built with the [Kotlin Toolchain](https://kotlin-toolchain.org/latest/).
 
 ## What it does
 
-- **Open** photos (several at once, in the order you pick them) or a PDF with the system file picker.
+- **Open** photos (several at once, in the order you pick them) or a PDF with the system file picker. Files can also be
+  sent to the app: Open with and Share on Android, Open in on iOS, and on the desktop a drop onto the window, a file
+  named on the command line, or Open with on macOS.
 - **Preview** every sheet as it will print, and change the settings underneath it: paper size, orientation, margins,
   Fit / Fill / 100%, fixed photo and ID sizes, position, copies, duplex, color or black and white (with dithering),
   contrast, brightness, resolution and a page range.
 - **Many pages per sheet**: a draggable bar for 1 to 16, or **Custom** for any number up to 99, laid out in
   whichever grid makes them largest, with adjustable **spacing** between them.
 - **Add more files** to the open document with the + on the preview: their pages go after the current ones.
-- **Print over IPP** (the protocol most network printers speak): add a printer by picking it from the ones found on your
-  Wi-Fi (mDNS), or by IP address or host name. Its
-  capabilities are read from the printer itself, and the job is sent as PWG-Raster (or as a PDF to a printer that only
-  takes PDF). Settings the printer cannot honour are explained before you print. A printer you added can be removed from
-  its Details sheet.
+- **Print over IPP** (the protocol most network printers speak; Android and desktop): add a printer by picking it from
+  the ones found on your Wi-Fi (mDNS), or by IP address or host name. Its capabilities are read from the printer itself
+  (paper sizes and trays, duplex edge, copies, quality, margins, colour) and the settings offer only what that printer can
+  do. The job is sent as PWG-Raster (or as a PDF to a printer that only takes PDF), and the app then watches it for about
+  20 seconds and says so if the printer drops it (out of paper, a jam, data it couldn't read). A printer you added can be
+  removed from its Details sheet.
+- **System print dialog** is listed as a printer wherever the device has one: the operating system's own dialog on
+  Android and the desktop, AirPrint on iOS. It reaches every printer the device itself knows (USB, vendor drivers,
+  AirPrint) and asks for copies and sides itself.
 - **Save as PDF** is a printer like any other: it is first in the list, you pick it, set up the pages with the same
   settings and live preview (everything except duplex and copies), and the button says **Export** instead of Print. Large
   photo pages are stored as JPEG so the file stays small; text pages stay lossless.
@@ -30,12 +36,14 @@ codebase, with a Compose Multiplatform UI in plain Material 3, built with the
 - A saved PDF holds each sheet as a picture, so text in it can't be selected or searched, even when the source was a PDF.
   The whole file is built in memory, so one export is capped at 64 MB; export fewer pages or a lower resolution beyond that.
 - Discovery finds IPv4 `_ipp._tcp` printers only; others are added by address. No USB or Bluetooth.
-- No job status after sending: "Sent" means the printer accepted the job.
+- A job is watched for about 20 seconds after sending, and not after that: a job that fails later shows only on the
+  printer.
 - Plain text and the system share sheet as sources. Web pages: save the page as a PDF and open that.
 - Automatic orientation picks one orientation for the whole job (whichever suits most of its pages); a document that mixes
   portrait and landscape pages prints some of them smaller. Choose Portrait or Landscape yourself to control that.
-- iOS has the UI but no printing, PDF reading or PDF writing yet. It cannot be built on every machine, and this
-  repository's iOS code has not been compiled or run.
+- iOS opens photos and PDFs, writes PDFs and prints through the system print dialog (AirPrint). It has no IPP client of
+  its own, and every sheet in a PDF it writes is a JPEG. The Kotlin/Native compiler compiles that code, but it has never
+  been run: that needs Xcode, which wasn't installed where it was written. `scripts/check.sh` says which checks ran.
 - The only printers it has been tried against are stand-ins that speak real IPP over real HTTP (the tests and a local
   fake). **No physical printer has been tried.**
 - Text is English only.
@@ -49,8 +57,11 @@ toolchain on first use.
 ./kotlin run -m desktopApp          # desktop app (add --compose-hot-reload while editing the UI)
 ./kotlin run -m androidApp          # Android app, on a connected device or emulator
 ./kotlin test -m shared -p jvm      # the tests
+scripts/check.sh                    # every platform: iOS compiles, the tests pass, Android builds, the desktop jar packages
 ./kotlin build -m androidApp -p android -v release   # release APK (needs a signing key, see below)
 ```
+
+The desktop jar (`./kotlin package -m desktopApp -f executable-jar`) runs on Java 17 or newer.
 
 ### Privacy
 
