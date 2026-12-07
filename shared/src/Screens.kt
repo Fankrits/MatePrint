@@ -93,6 +93,21 @@ private fun Hints(hints: List<String>, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun PrinterWarnings(warnings: List<String>, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = c.errorContainer, contentColor = c.onErrorContainer)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            warnings.forEach {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MIcon(Res.drawable.ic_info, modifier = Modifier.size(20.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
 // ───────────────────────── Home ─────────────────────────
 
 /** Where a document can come from. */
@@ -143,6 +158,7 @@ val SheetPeek = 232.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PreviewScreen(vm: PrintViewModel, sheet: BottomSheetScaffoldState, wide: Boolean, onPrinters: () -> Unit, onPrint: () -> Unit) {
+    LaunchedEffect(vm.printer?.id) { vm.checkPrinter() }
     if (wide) {
         Row(Modifier.fillMaxSize()) {
             PreviewBody(vm, onPrinters, onPrint, Modifier.weight(1f))
@@ -175,6 +191,7 @@ private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onPrint: () 
             }
         }
         if (hints.isNotEmpty()) Hints(hints, Modifier.padding(horizontal = 16.dp))
+        if (vm.warnings.isNotEmpty()) PrinterWarnings(vm.warnings, Modifier.padding(horizontal = 16.dp))
         Text(
             "${doc.name} · $sheets ${if (sheets == 1) "sheet" else "sheets"}" +
                 if (job.pageNumbers.size != doc.count) " · ${job.pageNumbers.size} of ${pagesText(doc.count)}" else "",

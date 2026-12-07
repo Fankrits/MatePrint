@@ -153,6 +153,23 @@ class PrintViewModel(
     suspend fun status(p: Printer): PrinterStatus? =
         if (p.builtIn || p.protocol == Protocol.System) null else runCatching { link?.status(p) }.getOrNull()
 
+    /** Problems reported by the currently selected printer, shown as non-blocking warnings before printing. */
+    var warnings by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    /** Refreshes [warnings] from the selected printer's live status; silent when unreachable or built-in. */
+    suspend fun checkPrinter() {
+        val p = printer ?: run { warnings = emptyList(); return }
+        warnings = emptyList()
+        val s = status(p) ?: return
+        if (printer?.id != p.id) return
+        warnings = buildList {
+            s.problems.forEach { add("The printer says $it.") }
+            if (s.accepting == false) add("It isn't accepting jobs.")
+            s.supplies.filter { it.percent == 0 }.forEach { add("A supply is empty: ${it.name}.") }
+        }
+    }
+
     /** Whether this platform can talk to printers by address: where it can't, the + on the Printers screen has nothing to offer. */
     val canAddPrinters get() = link != null
 
