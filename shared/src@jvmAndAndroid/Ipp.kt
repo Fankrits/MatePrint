@@ -20,14 +20,20 @@ import com.hp.jipp.pdl.pwg.PwgSettings
 import com.hp.jipp.pdl.pwg.PwgWriter
 import com.hp.jipp.trans.IppClientTransport
 import com.hp.jipp.trans.IppPacketData
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -77,9 +83,10 @@ object HttpIpp : IppClientTransport {
         IppPacketData(send(uri, request.packet) { out -> request.data?.copyTo(out) })
 
     /** Posts [packet], then whatever [body] writes, straight onto the wire, so a long job never has to fit in memory. */
-    fun send(uri: URI, packet: IppPacket, body: (OutputStream) -> Unit = {}): IppPacket {
+    fun send(uri: URI, packet: IppPacket, onConnection: (HttpURLConnection) -> Unit = {}, body: (OutputStream) -> Unit = {}): IppPacket {
         val url = URI("http", null, uri.host, if (uri.port > 0) uri.port else 631, uri.path, null, null).toURL()
         val c = url.openConnection() as HttpURLConnection
+        onConnection(c)
         try {
             c.requestMethod = "POST"
             c.doOutput = true
@@ -194,6 +201,22 @@ private fun mediaOf(printer: Printer, e: PrintJobConfig): Attribute<*>? {
     )
 }
 
+/** Job-template attributes shared by Print-Job, Create-Job and Validate-Job. */
+internal fun jobAttributes(printer: Printer, e: PrintJobConfig, ipp: IppExtras): List<Attribute<*>> {
+    val sides = if (!e.duplex) "one-sided" else if (e.shortEdge) "two-sided-short-edge" else "two-sided-long-edge"
+    return listOfNotNull(
+        Types.copies.of(e.copies),
+        Types.sides.of(sides),
+        (if (e.color) "color" else "monochrome").takeIf { ipp.colorModes.isEmpty() || it in ipp.colorModes }?.let { Types.printColorMode.of(it) },
+        Types.printScaling.of("none"), // already laid out to the sheet; the printer must not rescale
+        mediaOf(printer, e),
+        e.quality?.let { q -> PrintQuality.all[q.ipp]?.let { Types.printQuality.of(it) } },
+        if (printer.caps.collate && e.copies > 1) {
+            Types.multipleDocumentHandling.of(if (e.collate) "separate-documents-collated-copies" else "separate-documents-uncollated-copies")
+        } else null,
+    )
+}
+
 /** What a job-state-reasons keyword means to a person: "media-empty-error" -> "it is out of paper". Unknown ones are shown as they are. */
 internal fun reasonText(keyword: String): String = when (keyword.removeSuffix("-error").removeSuffix("-warning").removeSuffix("-report")) {
     "media-empty", "media-needed" -> "it is out of paper"
@@ -224,11 +247,78 @@ class IppLink(
 ) : PrinterLink {
 
     /** Runs [block] off the main thread and turns network failures into something a person can act on. */
-    private suspend fun <T> network(address: String, block: () -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> network(address: String, block: suspend () -> T): T = withContext(Dispatchers.IO) {
         try {
             block()
         } catch (e: IOException) {
             throw IllegalStateException("Couldn't reach $address (${e.message}). Is the printer on, and on the same network?", e)
+        }
+    }
+
+    private fun cancelQuietly(uri: URI, id: Int) {
+        try {
+            HttpIpp.send(uri, IppPacket.cancelJob(uri, id).build())
+        } catch (_: Throwable) {
+        }
+    }
+
+    private suspend fun sendHttp(uri: URI, packet: IppPacket, body: (OutputStream) -> Unit = {}): IppPacket =
+        suspendCancellableCoroutine { cont ->
+            val conn = AtomicReference<HttpURLConnection?>()
+            cont.invokeOnCancellation { conn.get()?.disconnect() }
+            Dispatchers.IO.dispatch(EmptyCoroutineContext) {
+                if (cont.isCancelled) return@dispatch
+                try {
+                    val resp = HttpIpp.send(
+                        uri,
+                        packet,
+                        onConnection = { c ->
+                            conn.set(c)
+                            if (cont.isCancelled) c.disconnect()
+                        },
+                        body = body,
+                    )
+                    if (cont.isActive) cont.resume(resp)
+                } catch (t: Throwable) {
+                    if (cont.isActive) cont.resumeWithException(t)
+                }
+            }
+        }
+
+    private suspend fun sendDocument(
+        uri: URI,
+        printerName: String,
+        packet: IppPacket,
+        cancelId: Int?,
+        pdf: ByteArray?,
+        pages: RenderableDocument,
+        space: ColorSpace,
+        sides: String,
+        sheetBack: String,
+    ): IppPacket {
+        var sending = false
+        try {
+            return sendHttp(uri, packet) { out ->
+                sending = true
+                if (pdf != null) out.write(pdf)
+                else {
+                    // PwgWriter closes what it writes to; the request must stay open until its last byte, so hand it a stream that won't.
+                    val keepOpen = object : FilterOutputStream(out) { override fun close() = flush() }
+                    PwgWriter(keepOpen, PwgSettings(OutputSettings(space, sides), sheetBack)).use { it.write(pages) }
+                }
+            }
+        } catch (ex: CancellationException) {
+            cancelId?.let { cancelQuietly(uri, it) }
+            throw ex
+        } catch (ex: IOException) {
+            cancelId?.let { cancelQuietly(uri, it) }
+            if (!sending) throw ex
+            throw IllegalStateException(
+                "The connection to $printerName dropped while sending the pages. Check the printer for a paper or toner message, then try again.", ex,
+            )
+        } catch (ex: Throwable) {
+            cancelId?.let { cancelQuietly(uri, it) }
+            throw ex
         }
     }
 
@@ -300,45 +390,45 @@ class IppLink(
         // Built before connecting, so a problem with the pages shows up as itself and not as a dropped connection.
         val pdf = if (raster) null else renderPdf(job, min(e.dpi, SOURCE_DPI)) ?: error("Sending PDFs isn't available on this platform yet.")
         val uri = ippUri(printer.address)
-        val request = IppPacket.printJob(uri)
-            .putOperationAttributes(
-                Types.requestingUserName.of("MatePrint"), // deliberately not the person's name
-                Types.jobName.of(job.doc.name),
-                Types.documentFormat.of(if (raster) "image/pwg-raster" else "application/pdf"),
+        val format = if (raster) "image/pwg-raster" else "application/pdf"
+        val attrs = jobAttributes(printer, e, ipp)
+        val twoStep = "create-job" in ipp.operations && "send-document" in ipp.operations
+        var createdId: Int? = null
+        val resp = if (twoStep) {
+            val created = HttpIpp.send(
+                uri,
+                IppPacket.createJob(uri)
+                    .putOperationAttributes(Types.requestingUserName.of("MatePrint"), Types.jobName.of(job.doc.name))
+                    .putJobAttributes(attrs)
+                    .build(),
             )
-            .putJobAttributes(
-                listOfNotNull(
-                    Types.copies.of(e.copies),
-                    Types.sides.of(sides),
-                    (if (e.color) "color" else "monochrome").takeIf { ipp.colorModes.isEmpty() || it in ipp.colorModes }?.let { Types.printColorMode.of(it) },
-                    Types.printScaling.of("none"), // already laid out to the sheet; the printer must not rescale
-                    mediaOf(printer, e),
-                    e.quality?.let { q -> PrintQuality.all[q.ipp]?.let { Types.printQuality.of(it) } },
-                    if (printer.caps.collate && e.copies > 1) {
-                        Types.multipleDocumentHandling.of(if (e.collate) "separate-documents-collated-copies" else "separate-documents-uncollated-copies")
-                    } else null,
-                ),
-            )
-            .build()
-        var sending = false
-        val resp = try {
-            HttpIpp.send(uri, request) { out ->
-                sending = true
-                if (pdf != null) out.write(pdf)
-                else {
-                    // PwgWriter closes what it writes to; the request must stay open until its last byte, so hand it a stream that won't.
-                    val keepOpen = object : FilterOutputStream(out) { override fun close() = flush() }
-                    PwgWriter(keepOpen, PwgSettings(OutputSettings(space, sides), ipp.sheetBack)).use { it.write(pages) }
-                }
-            }
-        } catch (ex: IOException) {
-            if (!sending) throw ex
-            throw IllegalStateException(
-                "The connection to ${printer.name} dropped while sending the pages. Check the printer for a paper or toner message, then try again.", ex,
-            )
+            check(created.code < 0x100) { "${printer.name} refused the job (${created.status})" }
+            val id = created.getValue(Tag.jobAttributes, Types.jobId) ?: error("${printer.name} refused the job.")
+            createdId = id
+            val docPacket = IppPacket.sendDocument(uri, id)
+                .putOperationAttributes(
+                    Types.requestingUserName.of("MatePrint"),
+                    Types.documentFormat.of(format),
+                    Types.lastDocument.of(true),
+                )
+                .build()
+            sendDocument(uri, printer.name, docPacket, id, pdf, pages, space, sides, ipp.sheetBack)
+        } else {
+            val request = IppPacket.printJob(uri)
+                .putOperationAttributes(
+                    Types.requestingUserName.of("MatePrint"), // deliberately not the person's name
+                    Types.jobName.of(job.doc.name),
+                    Types.documentFormat.of(format),
+                )
+                .putJobAttributes(attrs)
+                .build()
+            sendDocument(uri, printer.name, request, null, pdf, pages, space, sides, ipp.sheetBack)
         }
-        check(resp.code < 0x100) { "${printer.name} refused the job (${resp.status})" }
-        val id = resp.getValue(Tag.jobAttributes, Types.jobId)
+        check(resp.code < 0x100) {
+            createdId?.let { cancelQuietly(uri, it) }
+            "${printer.name} refused the job (${resp.status})"
+        }
+        val id = createdId ?: resp.getValue(Tag.jobAttributes, Types.jobId)
         val sent = "Sent to ${printer.name}" + (id?.let { " as job #$it" } ?: "")
         sent + followJob(uri, printer.name, id, resp.getValue(Tag.jobAttributes, Types.jobState), resp.getValues(Tag.jobAttributes, Types.jobStateReasons))
     }

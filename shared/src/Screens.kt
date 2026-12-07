@@ -142,10 +142,10 @@ val SheetPeek = 232.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PreviewScreen(vm: PrintViewModel, sheet: BottomSheetScaffoldState, wide: Boolean, onPrinters: () -> Unit, onPrint: () -> Unit) {
+fun PreviewScreen(vm: PrintViewModel, sheet: BottomSheetScaffoldState, wide: Boolean, onPrinters: () -> Unit, onCancel: (() -> Unit)? = null, onPrint: () -> Unit) {
     if (wide) {
         Row(Modifier.fillMaxSize()) {
-            PreviewBody(vm, onPrinters, onPrint, Modifier.weight(1f))
+            PreviewBody(vm, onPrinters, onCancel, onPrint, Modifier.weight(1f))
             Surface(Modifier.width(380.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 SettingsPanel(vm, Modifier.padding(top = 16.dp))
             }
@@ -155,12 +155,12 @@ fun PreviewScreen(vm: PrintViewModel, sheet: BottomSheetScaffoldState, wide: Boo
             scaffoldState = sheet,
             sheetPeekHeight = SheetPeek,
             sheetContent = { SettingsPanel(vm) },
-        ) { pad -> PreviewBody(vm, onPrinters, onPrint, Modifier.padding(pad)) }
+        ) { pad -> PreviewBody(vm, onPrinters, onCancel, onPrint, Modifier.padding(pad)) }
     }
 }
 
 @Composable
-private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onPrint: () -> Unit, modifier: Modifier = Modifier) {
+private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onCancel: (() -> Unit)?, onPrint: () -> Unit, modifier: Modifier = Modifier) {
     val printer = vm.printer
     val doc = vm.doc ?: return
     val job = vm.job ?: return // what will really print: this document, these settings, this printer's limits
@@ -170,8 +170,12 @@ private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onPrint: () 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PrinterHeader(printer, onPrinters) {
             val file = printer?.isPdf == true
-            Button(onClick = onPrint, enabled = printer != null && !vm.busy) {
-                Text(if (file) (if (vm.busy) "Exporting…" else "Export") else (if (vm.busy) "Sending…" else "Print"))
+            if (vm.busy && !file && onCancel != null) {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            } else {
+                Button(onClick = onPrint, enabled = printer != null && !vm.busy) {
+                    Text(if (file) (if (vm.busy) "Exporting…" else "Export") else (if (vm.busy) "Sending…" else "Print"))
+                }
             }
         }
         if (hints.isNotEmpty()) Hints(hints, Modifier.padding(horizontal = 16.dp))
