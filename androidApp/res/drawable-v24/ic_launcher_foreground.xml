@@ -4,14 +4,14 @@
         android:height="108dp"
         android:viewportWidth="108"
         android:viewportHeight="108">
-    <!-- The printer glyph from the app (Material "print"), centred inside the 66 dp area every launcher mask keeps. -->
+    <!-- The MatePrint printer logo (1024-unit artwork), centred inside the 66 dp area every launcher mask keeps. The sheet's folded corner is a hole, so themed icons stay one colour. -->
     <group
-            android:scaleX="1.9"
-            android:scaleY="1.9"
-            android:translateX="31.2"
-            android:translateY="31.2">
+            android:scaleX="0.052"
+            android:scaleY="0.052"
+            android:translateX="27.6"
+            android:translateY="27.4">
         <path
                 android:fillColor="#FFFFFF"
-                android:pathData="M19,8H5c-1.66,0 -3,1.34 -3,3v6h4v4h12v-4h4v-6c0,-1.66 -1.34,-3 -3,-3zM16,19H8v-5h8v5zM19,12c-0.55,0 -1,-0.45 -1,-1s0.45,-1 1,-1 1,0.45 1,1 -0.45,1 -1,1zM18,3H6v4h12V3z"/>
+                android:pathData="M26 500c4-12 13-22 23-32l88-91c16-16 35-24 64-23V231h90V58h320l106 116v56h100v125h98c16 1 30 4 42 11L831 499ZM331 99v253h356V232H581V100ZM615 116l53 53h-52Z M851 505l124-120c11 13 16 29 16 48v205c1 25-7 44-24 62L852 818Z M26 525h802v314H631l-78 127H112l79-128H98c-44-1-73-30-74-74Zm75 37v42h115v-43Zm116 121v108l66-109Zm116-2L186 926h343l149-246Zm367 44-43 74h44Z M356 730h241l-16 26H339Zm-37 61h243l-16 25H302Zm-38 61h144l-16 26H264Z"/>
     </group>
 </vector>
