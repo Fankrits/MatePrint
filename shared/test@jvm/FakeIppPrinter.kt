@@ -17,7 +17,12 @@ import com.hp.jipp.model.Types
 import com.sun.net.httpserver.HttpServer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.InetSocketAddress
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 internal fun encode(p: IppPacket) = ByteArrayOutputStream().also { IppOutputStream(it).apply { write(p); flush() } }.toByteArray()
 
@@ -32,20 +37,44 @@ internal class FakeIppPrinter(
     private val jobs: List<List<Attribute<*>>> = emptyList(),
     /** The status to answer these operations with instead of success, e.g. forbidden for Pause-Printer. */
     private val reject: Map<Operation, Status> = emptyMap(),
+    /** Hold Send-Document open until [close] is called, so a test can cancel while uploading. */
+    private val hold: Boolean = false,
+    /** Unsupported attributes to include when rejecting Validate-Job. */
+    private val unsupported: List<Attribute<*>> = emptyList(),
 ) : AutoCloseable {
     var asked = 0
     var job: IppPacket? = null
     var body = ByteArray(0)
-    val seen = mutableListOf<IppPacket>()
+    val seen: MutableList<IppPacket> = Collections.synchronizedList(mutableListOf())
+    private val holding = CountDownLatch(1)
+    private val release = CountDownLatch(1)
+    private val pool = Executors.newCachedThreadPool()
+
+    fun waitUntilHolding() { check(holding.await(5, TimeUnit.SECONDS)) { "Send-Document was not held" } }
+
+    private fun jobResponse(requestId: Int): IppPacket {
+        val first = states.firstOrNull()
+        return IppPacket(
+            Status.successfulOk, requestId,
+            groupOf(Tag.jobAttributes, listOfNotNull(Types.jobId.of(7), first?.let { Types.jobState.of(it.first) }, first?.let { Types.jobStateReasons.of(it.second.ifEmpty { listOf("none") }) })),
+        )
+    }
 
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        executor = pool
         createContext("/ipp/print") { ex ->
             val all = ex.requestBody.readBytes()
             val req = IppInputStream(ByteArrayInputStream(all)).readPacket()
             seen += req
             // IppPacket.read buffers ahead, so the stream position can't say where the document starts; the packet's own length can.
             val packetLength = encode(req).size
-            val resp = reject[req.operation]?.let { IppPacket(it, req.requestId) } ?: when (req.operation) {
+            val resp = reject[req.operation]?.let { s ->
+                if (req.operation == Operation.validateJob && unsupported.isNotEmpty()) {
+                    IppPacket(s, req.requestId, groupOf(Tag.unsupportedAttributes, unsupported))
+                } else {
+                    IppPacket(s, req.requestId)
+                }
+            } ?: when (req.operation) {
                 Operation.getPrinterAttributes -> IppPacket(
                     Status.successfulOk, req.requestId,
                     groupOf(
@@ -70,11 +99,19 @@ internal class FakeIppPrinter(
                 Operation.printJob -> {
                     job = req
                     body = all.copyOfRange(packetLength, all.size)
-                    val first = states.firstOrNull()
-                    IppPacket(
-                        Status.successfulOk, req.requestId,
-                        groupOf(Tag.jobAttributes, listOfNotNull(Types.jobId.of(7), first?.let { Types.jobState.of(it.first) }, first?.let { Types.jobStateReasons.of(it.second.ifEmpty { listOf("none") }) })),
-                    )
+                    jobResponse(req.requestId)
+                }
+                Operation.createJob -> {
+                    job = req
+                    IppPacket(Status.successfulOk, req.requestId, groupOf(Tag.jobAttributes, Types.jobId.of(7)))
+                }
+                Operation.sendDocument -> {
+                    body = all.copyOfRange(packetLength, all.size)
+                    if (hold) {
+                        holding.countDown()
+                        release.await()
+                    }
+                    jobResponse(req.requestId)
                 }
                 Operation.getJobAttributes -> {
                     val (state, why) = states[minOf(++asked, states.lastIndex)]
@@ -86,13 +123,20 @@ internal class FakeIppPrinter(
                 else -> IppPacket(Status.serverErrorOperationNotSupported, req.requestId)
             }
             val out = encode(resp)
-            ex.responseHeaders.add("Content-Type", "application/ipp")
-            ex.sendResponseHeaders(200, out.size.toLong())
-            ex.responseBody.use { it.write(out) }
+            try {
+                ex.responseHeaders.add("Content-Type", "application/ipp")
+                ex.sendResponseHeaders(200, out.size.toLong())
+                ex.responseBody.use { it.write(out) }
+            } catch (_: IOException) {
+            }
         }
         start()
     }
 
     val address get() = "127.0.0.1:${server.address.port}"
-    override fun close() = server.stop(0)
+    override fun close() {
+        release.countDown()
+        server.stop(0)
+        pool.shutdownNow()
+    }
 }

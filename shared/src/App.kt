@@ -255,6 +255,7 @@ fun App() {
         fun go(d: Dest) = vm.go(d)
         var inspected by remember { mutableStateOf<Printer?>(null) }
         var adding by remember { mutableStateOf(false) }
+        var printJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         val sheetState = rememberBottomSheetState(initialValue = SheetValue.PartiallyExpanded, enabledValues = setOf(SheetValue.PartiallyExpanded, SheetValue.Expanded))
@@ -337,10 +338,18 @@ fun App() {
                 Box(Modifier.padding(pad).fillMaxSize()) {
                     when (dest) {
                         Dest.Home -> HomeScreen(vm, { go(Dest.Printers) }, { go(Dest.Preview) }) { pick(it, append = false) }
-                        Dest.Preview -> if (vm.doc != null) PreviewScreen(vm, sheet, wide, { go(Dest.Printers) }) {
+                        Dest.Preview -> if (vm.doc != null) PreviewScreen(vm, sheet, wide, { go(Dest.Printers) }, onCancel = { printJob?.cancel() }) {
                             // One button, two meanings: a printer prints, "Save as PDF" asks where to put the file.
                             if (vm.printer?.isPdf == true) exportPdf()
-                            else scope.launch { say(runCatching { vm.print() }.getOrElse { it.message ?: "Printing failed." }) }
+                            else printJob = scope.launch {
+                                try {
+                                    say(runCatching { vm.print() }.getOrElse {
+                                        if (it is kotlinx.coroutines.CancellationException) "Canceled" else it.message ?: "Printing failed."
+                                    })
+                                } finally {
+                                    printJob = null
+                                }
+                            }
                         }
                         Dest.Printers -> PrintersScreen(vm) { inspected = it }
                     }
