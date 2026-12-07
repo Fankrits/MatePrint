@@ -11,6 +11,7 @@ import com.hp.jipp.model.JobState
 import com.hp.jipp.model.MediaCol
 import com.hp.jipp.model.MediaSizeSupported
 import com.hp.jipp.model.PrintQuality
+import com.hp.jipp.model.Status
 import com.hp.jipp.model.Types
 import com.hp.jipp.pdl.ColorSpace
 import com.hp.jipp.pdl.OutputSettings
@@ -254,7 +255,24 @@ class IppLink(
         return when (state) {
             JobState.aborted, JobState.canceled -> throw IllegalStateException("$name stopped the job" + if (detail.isEmpty()) "." else ": $detail.")
             JobState.processingStopped, JobState.pendingHeld -> " — but it is waiting" + if (detail.isEmpty()) "." else ": $detail."
+            JobState.completed -> if (id != null) jobCountsSummary(uri, id) else ""
             else -> ""
+        }
+    }
+
+    private fun jobCountsSummary(uri: URI, id: Int): String {
+        val resp = runCatching {
+            HttpIpp.send(uri, IppPacket.getJobAttributes(uri, id, Types.jobImpressionsCompleted, Types.jobMediaSheetsCompleted, Types.copiesActual).build())
+        }.getOrNull()?.takeIf { it.code < 0x100 } ?: return ""
+        val pages = resp.getValue(Tag.jobAttributes, Types.jobImpressionsCompleted)?.takeIf { it > 0 }
+        val sheets = resp.getValue(Tag.jobAttributes, Types.jobMediaSheetsCompleted)?.takeIf { it > 0 }
+        val copies = resp.getValues(Tag.jobAttributes, Types.copiesActual).firstOrNull()?.takeIf { it > 1 }
+        if (pages == null && sheets == null && copies == null) return ""
+        return buildString {
+            append(" — printed")
+            if (pages != null) append(" $pages ${if (pages == 1) "page" else "pages"}")
+            if (sheets != null) append(" on $sheets ${if (sheets == 1) "sheet" else "sheets"}")
+            if (copies != null) append(if (pages == null && sheets == null) " $copies copies" else " ($copies copies)")
         }
     }
 
@@ -270,6 +288,41 @@ class IppLink(
         val resp = HttpIpp.send(uri, IppPacket.getPrinterAttributes(uri, statusAttributes).build())
         check(resp.code < 0x100) { "${printer.name} refused the request (${resp.status})" }
         readStatus(resp)
+    }
+
+    override suspend fun jobs(printer: Printer): List<QueueJob> = network(printer.address) {
+        val uri = ippUri(printer.address)
+        val packet = IppPacket.getJobs(
+            uri,
+            Types.jobId, Types.jobName, Types.jobState, Types.jobStateReasons,
+            Types.jobOriginatingUserName, Types.jobImpressionsCompleted, Types.jobMediaSheetsCompleted,
+        ).putOperationAttributes(Types.whichJobs.of("not-completed")).build()
+        val resp = HttpIpp.send(uri, packet)
+        check(resp.code < 0x100) { "${printer.name} refused the request (${resp.status})" }
+        readJobs(resp)
+    }
+
+    override suspend fun control(printer: Printer, action: Control, jobId: Int?): String = network(printer.address) {
+        val ipp = checkNotNull(printer.ipp) { "${printer.name} isn't an IPP printer." }
+        check(action.operation in ipp.operations) { "${printer.name} doesn't offer \"${action.label}\"." }
+        val uri = ippUri(printer.address)
+        val resp = HttpIpp.send(uri, controlPacket(uri, action, jobId))
+        check(resp.code < 0x100) {
+            if (resp.status in listOf(Status.clientErrorNotAuthorized, Status.clientErrorNotAuthenticated, Status.clientErrorForbidden)) {
+                "${printer.name} needs an administrator to do that."
+            } else {
+                "${printer.name} refused: ${resp.status}"
+            }
+        }
+        when (action) {
+            Control.CancelJob -> "Canceled job #$jobId"
+            Control.HoldJob -> "Held job #$jobId"
+            Control.ReleaseJob -> "Released job #$jobId"
+            Control.Identify -> "Sent find signal to ${printer.name}"
+            Control.Pause -> "Paused ${printer.name}"
+            Control.Resume -> "Resumed ${printer.name}"
+            Control.PurgeJobs -> "Cleared the queue on ${printer.name}"
+        }
     }
 
     override suspend fun print(printer: Printer, doc: Doc, cfg: PrintJobConfig): String = network(printer.address) {

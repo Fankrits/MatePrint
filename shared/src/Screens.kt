@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -35,8 +36,12 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -312,63 +317,200 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InspectorSheet(p: Printer, vm: PrintViewModel, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    var showQueue by remember(p.id) { mutableStateOf(false) }
+    var acting by remember(p.id) { mutableStateOf(false) }
+    var confirmPurge by remember(p.id) { mutableStateOf(false) }
+    var reload by remember(p.id) { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val controls = p.ipp?.let { ipp ->
+        buildList {
+            if (Control.Identify.operation in ipp.operations && ipp.identify) add(Control.Identify)
+            if (Control.Pause.operation in ipp.operations) add(Control.Pause)
+            if (Control.Resume.operation in ipp.operations) add(Control.Resume)
+            if (Control.PurgeJobs.operation in ipp.operations) add(Control.PurgeJobs)
+        }
+    }.orEmpty()
+    fun runControl(action: Control) {
+        if (acting) return
+        acting = true
+        scope.launch {
+            val msg = try {
+                vm.control(p, action)
+            } finally {
+                acting = false
+            }
+            reload++
+            snackbar.showSnackbar(msg, duration = SnackbarDuration.Long)
+        }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(p.name, style = MaterialTheme.typography.headlineSmall)
-            if (p.isPdf) {
-                Detail("Output", "One PDF page per sheet, saved where you choose")
-                // The honest limit of laying pages out ourselves: everything is drawn as a picture.
-                Detail("Text", "Pages are saved as pictures, so text in the PDF can't be selected or searched")
-            } else if (p.protocol == Protocol.System) {
-                Detail("Output", "The finished pages go to your device's own print dialog, which lists every printer it knows")
-                Detail("Set there", "Printer, copies, sides, and the paper in the tray")
-            } else {
-                Detail("Connection", p.transport.label)
-                Detail("Address", p.address)
-                Detail("Language", p.protocol.label)
-                Detail("Type", if (p.caps.thermal) "Thermal (1-bit head)" else "Page printer")
-                p.ipp?.let { ipp ->
-                    ipp.info?.let { Detail("About", it) }
-                    ipp.location?.let { Detail("Location", it) }
-                    ipp.moreInfo?.let { Detail("Web page", it) }
-                    if (ipp.ippVersions.isNotEmpty()) Detail("IPP", ipp.ippVersions.joinToString(", "))
-                }
-            }
-            // Save as PDF and the print dialog are built in; only a printer you added can go.
-            if (!p.builtIn) {
-                TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove this printer") }
-            }
-            var status by remember(p.id) { mutableStateOf<PrinterStatus?>(null) }
-            var reload by remember { mutableIntStateOf(0) }
-            LaunchedEffect(p.id, reload) { status = vm.status(p) }
-            status?.let { s ->
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Status", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { reload++ }) { Text("Refresh") }
-                }
-                val now = buildString {
-                    append(s.phase.label)
-                    if (s.accepting == false) append(if (isEmpty()) "Not accepting jobs" else " · not accepting jobs")
-                }
-                if (now.isNotEmpty()) Detail("Now", now)
-                s.problems.forEach { Detail("Note", it.replaceFirstChar(Char::uppercase)) }
-                s.supplies.forEach { SupplyBar(it) }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text("Feature support", style = MaterialTheme.typography.titleMedium)
-            featureRows(p.caps, p.ipp).forEach { r ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(r.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(r.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(p.name, style = MaterialTheme.typography.headlineSmall)
+                if (p.isPdf) {
+                    Detail("Output", "One PDF page per sheet, saved where you choose")
+                    // The honest limit of laying pages out ourselves: everything is drawn as a picture.
+                    Detail("Text", "Pages are saved as pictures, so text in the PDF can't be selected or searched")
+                } else if (p.protocol == Protocol.System) {
+                    Detail("Output", "The finished pages go to your device's own print dialog, which lists every printer it knows")
+                    Detail("Set there", "Printer, copies, sides, and the paper in the tray")
+                } else {
+                    Detail("Connection", p.transport.label)
+                    Detail("Address", p.address)
+                    Detail("Language", p.protocol.label)
+                    Detail("Type", if (p.caps.thermal) "Thermal (1-bit head)" else "Page printer")
+                    p.ipp?.let { ipp ->
+                        ipp.info?.let { Detail("About", it) }
+                        ipp.location?.let { Detail("Location", it) }
+                        ipp.moreInfo?.let { Detail("Web page", it) }
+                        if (ipp.ippVersions.isNotEmpty()) Detail("IPP", ipp.ippVersions.joinToString(", "))
                     }
-                    SupportBadge(r.support)
+                }
+                // Save as PDF and the print dialog are built in; only a printer you added can go.
+                if (!p.builtIn) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (p.ipp != null && "get-jobs" in p.ipp.operations) {
+                            TextButton(onClick = { showQueue = true }) { Text("Print queue") }
+                        }
+                        TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove this printer") }
+                    }
+                }
+                var status by remember(p.id) { mutableStateOf<PrinterStatus?>(null) }
+                LaunchedEffect(p.id, reload) { status = vm.status(p) }
+                status?.let { s ->
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Status", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { reload++ }) { Text("Refresh") }
+                    }
+                    val now = buildString {
+                        append(s.phase.label)
+                        if (s.accepting == false) append(if (isEmpty()) "Not accepting jobs" else " · not accepting jobs")
+                    }
+                    if (now.isNotEmpty()) Detail("Now", now)
+                    s.problems.forEach { Detail("Note", it.replaceFirstChar(Char::uppercase)) }
+                    s.supplies.forEach { SupplyBar(it) }
+                }
+                if (controls.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text("Control", style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        controls.forEach { c ->
+                            OutlinedButton(
+                                enabled = !acting,
+                                onClick = { if (c == Control.PurgeJobs) confirmPurge = true else runControl(c) },
+                            ) { Text(c.label) }
+                        }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("Feature support", style = MaterialTheme.typography.titleMedium)
+                featureRows(p.caps, p.ipp).forEach { r ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(r.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(r.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        SupportBadge(r.support)
+                    }
                 }
             }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(8.dp))
+        }
+    }
+    if (confirmPurge) {
+        AlertDialog(
+            onDismissRequest = { confirmPurge = false },
+            title = { Text("Clear the queue?") },
+            text = { Text("This removes every job waiting on the printer, including other people's.") },
+            confirmButton = {
+                TextButton(onClick = { confirmPurge = false; runControl(Control.PurgeJobs) }) { Text("Clear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmPurge = false }) { Text("Cancel") }
+            },
+        )
+    }
+    if (showQueue) QueueSheet(p, vm) { showQueue = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QueueSheet(p: Printer, vm: PrintViewModel, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var reload by remember { mutableIntStateOf(0) }
+    var state by remember(p.id) { mutableStateOf<Result<List<QueueJob>>?>(null) }
+    var acting by remember { mutableStateOf(false) }
+    LaunchedEffect(p.id, reload) { state = vm.jobs(p) }
+    val ops = p.ipp?.operations.orEmpty()
+    fun act(action: Control, jobId: Int) {
+        if (acting) return
+        acting = true
+        scope.launch {
+            val msg = try {
+                vm.control(p, action, jobId)
+            } finally {
+                acting = false
+            }
+            reload++
+            snackbar.showSnackbar(msg, duration = SnackbarDuration.Long)
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Box(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Print queue", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    TextButton(enabled = !acting, onClick = { reload++ }) { Text("Refresh") }
+                }
+                when (val r = state) {
+                    null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else -> r.fold(
+                        onFailure = { e ->
+                            Text(e.message ?: "Couldn't load the print queue.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        },
+                        onSuccess = { list ->
+                            if (list.isEmpty()) {
+                                Text("Nothing is waiting.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                list.forEach { job ->
+                                    val subtitle = buildString {
+                                        append(job.phase.label)
+                                        job.pages?.let { append(" · $it ${if (it == 1) "page" else "pages"}") }
+                                        if (job.problems.isNotEmpty()) append(" · ${job.problems.joinToString(", ")}")
+                                    }
+                                    val actions = buildList {
+                                        if ((job.phase == JobPhase.Pending || job.phase == JobPhase.Processing) && Control.HoldJob.operation in ops) add(Control.HoldJob)
+                                        if (job.phase == JobPhase.Held && Control.ReleaseJob.operation in ops) add(Control.ReleaseJob)
+                                        if (job.phase.active && Control.CancelJob.operation in ops) add(Control.CancelJob)
+                                    }
+                                    ListItem(
+                                        supportingContent = { Text(subtitle) },
+                                        trailingContent = if (actions.isEmpty()) null else {
+                                            {
+                                                Row {
+                                                    actions.forEach { a ->
+                                                        TextButton(enabled = !acting, onClick = { act(a, job.id) }) { Text(a.label) }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    ) { Text(job.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(8.dp))
         }
     }
 }

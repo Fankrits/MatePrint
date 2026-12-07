@@ -170,6 +170,18 @@ class PrintViewModel(
         }
     }
 
+
+    /** Current print queue for [p]. Failure holds a readable error when the printer can't be reached. */
+    suspend fun jobs(p: Printer): Result<List<QueueJob>> = runCatching {
+        check(!p.builtIn && p.protocol != Protocol.System) { "${p.name} doesn't have a print queue." }
+        checkNotNull(link) { "This platform can't read print queues." }.jobs(p)
+    }
+
+    /** Sends a queue or printer [action] to [p], returning a sentence to show the user. */
+    suspend fun control(p: Printer, a: Control, id: Int? = null): String = runCatching {
+        checkNotNull(link) { "This platform can't control printers." }.control(p, a, id)
+    }.getOrElse { it.message ?: "${a.label} failed." }
+
     /** Whether this platform can talk to printers by address: where it can't, the + on the Printers screen has nothing to offer. */
     val canAddPrinters get() = link != null
 
