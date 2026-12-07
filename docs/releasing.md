@@ -21,7 +21,8 @@ gh secret set ANDROID_KEYSTORE_PASSWORD        # asks for the password
 ```
 
 The key's alias must be `mateprint` and its password the same as the store's. Without the secrets a tag build fails on
-purpose; a dry run signs with a throwaway key instead (its APK must not be installed over a real release).
+purpose. A dry run never uses them: it signs with a throwaway key (its APK must not be installed over a real release),
+because the artifacts of a dry run can be downloaded by anyone who can see the repository.
 
 ## Making a release
 

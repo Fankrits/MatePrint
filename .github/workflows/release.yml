@@ -70,16 +70,17 @@ jobs:
         run: |
           set -euo pipefail
           keystore="$RUNNER_TEMP/release.jks"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "::error::Add the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets (see docs/releasing.md)"
-            exit 1
-          else
-            echo "::warning::No signing secrets, so this dry run is signed with a throwaway key: do not install it over a real release"
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            # A dry run never touches the release key: its artifacts can be downloaded by anyone who can see the repository.
+            echo "::warning::Dry run: signed with a throwaway key, so do not install it over a real release"
             KEYSTORE_PASSWORD=dry-run-password
             keytool -genkeypair -keystore "$keystore" -storetype PKCS12 -alias mateprint -keyalg RSA -keysize 2048 \
               -validity 2 -storepass "$KEYSTORE_PASSWORD" -dname "CN=MatePrint dry run"
+          elif [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          else
+            echo "::error::Add the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets (see docs/releasing.md)"
+            exit 1
           fi
           mkdir dist
           KEYSTORE="$keystore" KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" scripts/sign-apk.sh \
