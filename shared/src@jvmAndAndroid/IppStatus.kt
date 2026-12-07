@@ -1,6 +1,7 @@
 package com.fankrits.mateprint
 
 import com.hp.jipp.encoding.*
+import com.hp.jipp.model.JobState
 import com.hp.jipp.model.PrinterState
 import com.hp.jipp.model.Types
 
@@ -77,3 +78,23 @@ internal fun readStatus(resp: IppPacket): PrinterStatus {
         infoUri = resp.getValue(g, Types.printerSupplyInfoUri)?.toString(),
     )
 }
+
+internal fun readJobs(resp: IppPacket): List<QueueJob> =
+    resp.attributeGroups.filter { it.tag == Tag.jobAttributes }.mapNotNull { g ->
+        val id = g.getValue(Types.jobId) ?: return@mapNotNull null
+        val name = g.getValue(Types.jobName)?.value?.takeIf { it.isNotBlank() } ?: "Job #$id"
+        val owner = g.getValue(Types.jobOriginatingUserName)?.value?.takeIf { it.isNotBlank() }
+        val phase = when (g.getValue(Types.jobState)) {
+            JobState.pending -> JobPhase.Pending
+            JobState.pendingHeld -> JobPhase.Held
+            JobState.processing -> JobPhase.Processing
+            JobState.processingStopped -> JobPhase.Stopped
+            JobState.canceled -> JobPhase.Canceled
+            JobState.aborted -> JobPhase.Aborted
+            JobState.completed -> JobPhase.Completed
+            else -> JobPhase.Pending
+        }
+        val problems = g.getValues(Types.jobStateReasons).map(::reasonText).filter { it.isNotEmpty() }.distinct()
+        val pages = (g.getValue(Types.jobImpressionsCompleted) ?: g.getValue(Types.jobMediaSheetsCompleted))?.takeIf { it >= 0 }
+        QueueJob(id, name, owner, phase, problems, pages)
+    }

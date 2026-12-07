@@ -37,6 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -295,6 +298,7 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InspectorSheet(p: Printer, vm: PrintViewModel, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    var showQueue by remember(p.id) { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
@@ -322,7 +326,12 @@ fun InspectorSheet(p: Printer, vm: PrintViewModel, onRemove: () -> Unit, onDismi
             }
             // Save as PDF and the print dialog are built in; only a printer you added can go.
             if (!p.builtIn) {
-                TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove this printer") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (p.ipp != null && "get-jobs" in p.ipp.operations) {
+                        TextButton(onClick = { showQueue = true }) { Text("Print queue") }
+                    }
+                    TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove this printer") }
+                }
             }
             var status by remember(p.id) { mutableStateOf<PrinterStatus?>(null) }
             var reload by remember { mutableIntStateOf(0) }
@@ -352,6 +361,75 @@ fun InspectorSheet(p: Printer, vm: PrintViewModel, onRemove: () -> Unit, onDismi
                     SupportBadge(r.support)
                 }
             }
+        }
+    }
+    if (showQueue) QueueSheet(p, vm) { showQueue = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QueueSheet(p: Printer, vm: PrintViewModel, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var reload by remember { mutableIntStateOf(0) }
+    var state by remember(p.id) { mutableStateOf<Result<List<QueueJob>>?>(null) }
+    var acting by remember { mutableStateOf(false) }
+    LaunchedEffect(p.id, reload) { state = vm.jobs(p) }
+    val ops = p.ipp?.operations.orEmpty()
+    fun act(action: Control, jobId: Int) {
+        if (acting) return
+        acting = true
+        scope.launch {
+            val msg = try {
+                vm.control(p, action, jobId)
+            } finally {
+                acting = false
+            }
+            reload++
+            snackbar.showSnackbar(msg, duration = SnackbarDuration.Long)
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Box(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Print queue", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    TextButton(enabled = !acting, onClick = { reload++ }) { Text("Refresh") }
+                }
+                when (val r = state) {
+                    null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else -> r.fold(
+                        onFailure = { e ->
+                            Text(e.message ?: "Couldn't load the print queue.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        },
+                        onSuccess = { list ->
+                            if (list.isEmpty()) {
+                                Text("Nothing is waiting.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                list.forEach { job ->
+                                    val subtitle = buildString {
+                                        append(job.phase.label)
+                                        job.pages?.let { append(" · $it ${if (it == 1) "page" else "pages"}") }
+                                        if (job.problems.isNotEmpty()) append(" · ${job.problems.joinToString(", ")}")
+                                    }
+                                    ListItem(
+                                        supportingContent = { Text(subtitle) },
+                                        trailingContent = {
+                                            if (job.phase.active && Control.CancelJob.operation in ops) {
+                                                TextButton(enabled = !acting, onClick = { act(Control.CancelJob, job.id) }) { Text("Cancel") }
+                                            }
+                                        },
+                                    ) { Text(job.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(8.dp))
         }
     }
 }
