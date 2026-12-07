@@ -12,7 +12,7 @@ interface RowSource {
 
 /**
  * A PDF with one page per sheet ([count] sheets, numbered from 0), each embedded as one image and sized
- * `pixels * 72 / dpi` points. [title] goes in the document info. Returns null where PDFs can't be written (iOS).
+ * `pixels * 72 / dpi` points. [title] goes in the document info. Returns null where PDFs can't be written.
  */
 expect fun writePdf(count: Int, title: String, color: Boolean, sheet: (Int) -> RowSource): ByteArray?
 

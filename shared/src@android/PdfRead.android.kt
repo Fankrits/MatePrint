@@ -8,19 +8,6 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
-
-private const val PT_TO_MM = 25.4f / 72f
-private const val MAX_PIXELS = 15_990_000.0
-
-private fun clampDpi(widthMm: Float, heightMm: Float, dpi: Int): Float {
-    val safeDpi = dpi.coerceAtLeast(1).toDouble()
-    val w = widthMm / 25.4 * safeDpi
-    val h = heightMm / 25.4 * safeDpi
-    val pixels = w * h
-    if (pixels <= MAX_PIXELS) return safeDpi.toFloat()
-    return (safeDpi * sqrt(MAX_PIXELS / pixels)).toFloat()
-}
 
 private class AndroidPdfFile(
     private val tempFile: File,
