@@ -2,8 +2,10 @@ package com.fankrits.mateprint
 
 import com.hp.jipp.encoding.*
 import com.hp.jipp.model.JobState
+import com.hp.jipp.model.Operation
 import com.hp.jipp.model.PrinterState
 import com.hp.jipp.model.Types
+import java.net.URI
 
 // jipp 0.7.18 has no marker-* attributes (they come from CUPS and PWG 5100.13), so they are declared by name.
 internal val MarkerNames = NameType.Set("marker-names")
@@ -98,3 +100,24 @@ internal fun readJobs(resp: IppPacket): List<QueueJob> =
         val pages = (g.getValue(Types.jobImpressionsCompleted) ?: g.getValue(Types.jobMediaSheetsCompleted))?.takeIf { it >= 0 }
         QueueJob(id, name, owner, phase, problems, pages)
     }
+
+internal fun controlPacket(uri: URI, action: Control, jobId: Int?): IppPacket {
+    fun op(o: Operation, vararg extra: Attribute<*>): IppPacket = IppPacket.Builder(o)
+        .putOperationAttributes(
+            Types.attributesCharset.of("utf-8"),
+            Types.attributesNaturalLanguage.of("en"),
+            Types.printerUri.of(uri),
+            Types.requestingUserName.of("MatePrint"),
+            *extra,
+        )
+        .build()
+    return when (action) {
+        Control.CancelJob -> IppPacket.cancelJob(uri, checkNotNull(jobId) { "Missing job id." }).build()
+        Control.HoldJob -> op(Operation.holdJob, Types.jobId.of(checkNotNull(jobId) { "Missing job id." }))
+        Control.ReleaseJob -> op(Operation.releaseJob, Types.jobId.of(checkNotNull(jobId) { "Missing job id." }))
+        Control.Pause -> op(Operation.pausePrinter)
+        Control.Resume -> op(Operation.resumePrinter)
+        Control.PurgeJobs -> op(Operation.purgeJobs)
+        Control.Identify -> op(Operation.identifyPrinter, Types.identifyActions.of("sound", "flash"))
+    }
+}

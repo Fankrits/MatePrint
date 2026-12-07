@@ -156,4 +156,54 @@ class IppQueueTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun `each control sends its own operation`(): Unit = runBlocking {
+        val all = listOf(
+            Types.operationsSupported.of(
+                Operation.holdJob, Operation.releaseJob, Operation.pausePrinter,
+                Operation.resumePrinter, Operation.purgeJobs, Operation.identifyPrinter,
+            ),
+        )
+        FakeIppPrinter(extra = all).use { fake ->
+            val link = IppLink()
+            val probe = link.probe(fake.address)
+            val p = Printer("p", "Fake", Transport.Wifi, fake.address, Protocol.Ipp, probe.caps, probe.ipp)
+            link.control(p, Control.HoldJob, 7)
+            link.control(p, Control.ReleaseJob, 7)
+            link.control(p, Control.Pause)
+            link.control(p, Control.Resume)
+            link.control(p, Control.PurgeJobs)
+            link.control(p, Control.Identify)
+            assertEquals(
+                listOf(
+                    Operation.holdJob, Operation.releaseJob, Operation.pausePrinter,
+                    Operation.resumePrinter, Operation.purgeJobs, Operation.identifyPrinter,
+                ),
+                fake.seen.map { it.operation }.takeLast(6),
+            )
+            assertEquals(7, fake.seen[fake.seen.size - 6].getValue(Tag.operationAttributes, Types.jobId))
+            assertEquals(7, fake.seen[fake.seen.size - 5].getValue(Tag.operationAttributes, Types.jobId))
+            assertEquals(listOf("sound", "flash"), fake.seen.last().getValues(Tag.operationAttributes, Types.identifyActions))
+        }
+    }
+
+    @Test
+    fun `a printer that wants an administrator says so`(): Unit = runBlocking {
+        FakeIppPrinter(
+            extra = listOf(Types.operationsSupported.of(Operation.pausePrinter, Operation.purgeJobs)),
+            reject = mapOf(
+                Operation.pausePrinter to Status.clientErrorNotAuthorized,
+                Operation.purgeJobs to Status.clientErrorForbidden,
+            ),
+        ).use { fake ->
+            val link = IppLink()
+            val probe = link.probe(fake.address)
+            val p = Printer("p", "Fake", Transport.Wifi, fake.address, Protocol.Ipp, probe.caps, probe.ipp)
+            val e1 = assertFailsWith<IllegalStateException> { link.control(p, Control.Pause) }
+            assertEquals("Fake needs an administrator to do that.", e1.message)
+            val e2 = assertFailsWith<IllegalStateException> { link.control(p, Control.PurgeJobs) }
+            assertEquals("Fake needs an administrator to do that.", e2.message)
+        }
+    }
 }

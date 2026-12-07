@@ -11,6 +11,7 @@ import com.hp.jipp.model.JobState
 import com.hp.jipp.model.MediaCol
 import com.hp.jipp.model.MediaSizeSupported
 import com.hp.jipp.model.PrintQuality
+import com.hp.jipp.model.Status
 import com.hp.jipp.model.Types
 import com.hp.jipp.pdl.ColorSpace
 import com.hp.jipp.pdl.OutputSettings
@@ -305,13 +306,23 @@ class IppLink(
         val ipp = checkNotNull(printer.ipp) { "${printer.name} isn't an IPP printer." }
         check(action.operation in ipp.operations) { "${printer.name} doesn't offer \"${action.label}\"." }
         val uri = ippUri(printer.address)
-        val packet = when (action) {
-            Control.CancelJob -> IppPacket.cancelJob(uri, checkNotNull(jobId)).build()
-            else -> error("${action.label} isn't built yet.") // filled in by Task 11
+        val resp = HttpIpp.send(uri, controlPacket(uri, action, jobId))
+        check(resp.code < 0x100) {
+            if (resp.status in listOf(Status.clientErrorNotAuthorized, Status.clientErrorNotAuthenticated, Status.clientErrorForbidden)) {
+                "${printer.name} needs an administrator to do that."
+            } else {
+                "${printer.name} refused: ${resp.status}"
+            }
         }
-        val resp = HttpIpp.send(uri, packet)
-        check(resp.code < 0x100) { "${printer.name} refused: ${resp.status}" }
-        if (action == Control.CancelJob) "Canceled job #$jobId" else action.label
+        when (action) {
+            Control.CancelJob -> "Canceled job #$jobId"
+            Control.HoldJob -> "Held job #$jobId"
+            Control.ReleaseJob -> "Released job #$jobId"
+            Control.Identify -> "Sent find signal to ${printer.name}"
+            Control.Pause -> "Paused ${printer.name}"
+            Control.Resume -> "Resumed ${printer.name}"
+            Control.PurgeJobs -> "Cleared the queue on ${printer.name}"
+        }
     }
 
     override suspend fun print(printer: Printer, doc: Doc, cfg: PrintJobConfig): String = network(printer.address) {
