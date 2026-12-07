@@ -157,6 +157,43 @@ class StoreTest {
     }
 
     @Test
+    fun `older saved printers and profiles without finishing fields still load`() {
+        val settings = InMemorySettings()
+        val oldJson = """
+            {
+              "printers": [
+                {
+                  "id": "p-old",
+                  "name": "Old Laser",
+                  "transport": "Wifi",
+                  "address": "192.168.1.99:631",
+                  "protocol": "Ipp",
+                  "caps": {
+                    "thermal": false,
+                    "color": true,
+                    "duplex": false,
+                    "borderless": false,
+                    "customMedia": false,
+                    "paper": [{"name": "A4", "widthMm": 210.0, "heightMm": 297.0}],
+                    "dpi": [300]
+                  }
+                }
+              ],
+              "profiles": [{"name": "Plain", "config": {"printerId": "p-old"}}],
+              "config": {"printerId": "p-old"}
+            }
+        """.trimIndent()
+        settings.putString("mateprint.saved.0", oldJson)
+        settings.putInt("mateprint.saved.count", 1)
+
+        val decoded = Store.load(settings)
+        assertNotNull(decoded)
+        assertEquals(emptyList(), decoded.printers.single().caps.finishings)
+        assertNull(decoded.profiles?.single()?.config?.finishing)
+        assertNull(decoded.config?.finishing)
+    }
+
+    @Test
     fun `garbage string returns null`() {
         val settings = InMemorySettings()
         settings.putString("mateprint.saved.0", "not valid json {{{")

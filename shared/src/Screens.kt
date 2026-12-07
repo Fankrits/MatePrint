@@ -185,7 +185,7 @@ private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onCancel: ((
     val printer = vm.printer
     val doc = vm.doc ?: return
     val job = vm.job ?: return // what will really print: this document, these settings, this printer's limits
-    val hints = preflightHints(vm.config, printer?.caps, doc)
+    val hints = preflightHints(vm.config, printer?.caps, doc, printer?.ipp?.mediaReady.orEmpty(), printer?.ipp?.media.orEmpty())
     val sheets = job.sheets
 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -20,3 +20,22 @@ enum class Control(val operation: String, val label: String, val needsJob: Boole
     Identify("identify-printer", "Find this printer", false), Pause("pause-printer", "Pause printer", false),
     Resume("resume-printer", "Resume printer", false), PurgeJobs("purge-jobs", "Clear the queue", false),
 }
+
+fun finishingLabel(code: Int): String = when (code) {
+    4 -> "Staple"
+    5 -> "Punch"
+    6 -> "Cover"
+    7 -> "Bind"
+    8 -> "Saddle stitch"
+    9 -> "Edge stitch"
+    10 -> "Fold"
+    11 -> "Trim"
+    12 -> "Bale"
+    13 -> "Booklet maker"
+    14 -> "Jog offset"
+    20 -> "Staple (top left)"
+    21 -> "Staple (bottom left)"
+    22 -> "Staple (top right)"
+    23 -> "Staple (bottom right)"
+    else -> "Option $code"
+}

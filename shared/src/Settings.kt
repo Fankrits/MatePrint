@@ -173,6 +173,7 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
             FilledTonalIconButton(onClick = { edit { copy(copies = copies + 1) } }, enabled = cfg.copies < (caps?.maxCopies ?: 99)) { MIcon(Res.drawable.ic_add, "More copies") }
         }
         if (!local && caps?.collate == true && cfg.copies > 1) SwitchRow("Collate copies", cfg.collate) { edit { copy(collate = it) } }
+        FinishingRow(caps, cfg.finishing) { edit { copy(finishing = it) } }
         PagesPerSheet(cfg.pagesPerSheet) { edit { copy(pagesPerSheet = it) } }
         if (cfg.pagesPerSheet > 1) {
             LabeledSlider("Spacing", cfg.gapMm, 0f..20f, "${cfg.gapMm.roundToInt()} mm") { edit { copy(gapMm = it.roundToInt().toFloat()) } }
@@ -211,6 +212,12 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
 
 /** "bypass-tray" -> "Bypass tray". */
 private fun String.pretty() = replace('-', ' ').replaceFirstChar { it.uppercase() }
+
+@Composable
+private fun FinishingRow(caps: PrinterCapabilities?, selected: Int?, onSelect: (Int?) -> Unit) {
+    if (caps == null || caps.finishings.isEmpty()) return
+    ChipChoice("Finishing", listOf(null) + caps.finishings, selected, { it?.let(::finishingLabel) ?: "None" }, onSelect = onSelect)
+}
 
 @Composable
 private fun Heading(text: String) =

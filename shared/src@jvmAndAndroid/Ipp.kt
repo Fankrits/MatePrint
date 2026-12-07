@@ -144,6 +144,7 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
     val col = resp.getValues(g, Types.mediaColSupported)
     val range = if ("media-size" in col) customRangeFromSizes(resp.getValues(g, Types.mediaSizeSupported)) ?: customRangeFromNames(mediaNames) else null
     val handling = resp.getValues(g, Types.multipleDocumentHandlingSupported)
+    val finishings = resp.getValues(g, Types.finishingsSupported).map { it.code }.filter { it != Finishing.none.code }.distinct()
     val long = "two-sided-long-edge" in sides
     val short = "two-sided-short-edge" in sides
     val caps = PrinterCapabilities(
@@ -163,10 +164,10 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
         mediaTypes = if ("media-type" in col) resp.getValues(g, Types.mediaTypeSupported).map { it.asString() }.filter { it != "auto" } else emptyList(),
         trays = if ("media-source" in col) resp.getValues(g, Types.mediaSourceSupported).map { it.asString() }.filter { it != "auto" } else emptyList(),
         collate = "separate-documents-collated-copies" in handling && "separate-documents-uncollated-copies" in handling,
+        finishings = finishings,
     )
     // "Brother DCP-L3560CDW series" says more than the device's own name ("BRW…").
     val name = resp.getValue(g, Types.printerMakeAndModel)?.asString() ?: resp.getValue(g, Types.printerName)?.asString() ?: address
-    val finishings = resp.getValues(g, Types.finishingsSupported).map { it.code }.filter { it != Finishing.none.code }
     val extras = IppExtras(
         media, formats, resp.getValue(g, Types.pwgRasterDocumentSheetBack) ?: "normal", colorModes.toSet(),
         operations = resp.getValues(g, Types.operationsSupported).map { it.name.lowercase() }.toSet(),
@@ -215,6 +216,7 @@ internal fun jobAttributes(printer: Printer, e: PrintJobConfig, ipp: IppExtras):
         if (printer.caps.collate && e.copies > 1) {
             Types.multipleDocumentHandling.of(if (e.collate) "separate-documents-collated-copies" else "separate-documents-uncollated-copies")
         } else null,
+        e.finishing?.takeIf { it in ipp.finishings }?.let { Types.finishings.of(Finishing.all[it] ?: Finishing(it, "option-$it")) },
     )
 }
 

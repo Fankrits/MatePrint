@@ -180,4 +180,27 @@ class PrintLogicTest {
         assertEquals(PdfPrinter.id, vm.config.printerId) // it was the selected one, so Save as PDF takes over
         assertEquals(emptyList(), vm.saved().printers)
     }
+
+    @Test
+    fun `paper that is not loaded gets a hint`() {
+        val names = mapOf(Papers.A4 to "iso_a4_210x297mm", Papers.Letter to "na_letter_8.5x11in")
+        val hints = preflightHints(
+            cfg = PrintJobConfig(paper = Papers.A4),
+            caps = office,
+            doc = SampleDoc,
+            loaded = setOf("na_letter_8.5x11in"),
+            names = names,
+        )
+        assertTrue(hints.any { "isn't loaded" in it })
+        assertTrue(preflightHints(PrintJobConfig(paper = Papers.Letter), office, SampleDoc, setOf("na_letter_8.5x11in"), names).isEmpty())
+        assertTrue(preflightHints(PrintJobConfig(paper = Papers.A4), office, SampleDoc, emptySet(), names).isEmpty())
+    }
+
+    @Test
+    fun `finishing not offered by the printer is cleared by effectiveFor`() {
+        assertEquals(null, PrintJobConfig(finishing = 4).effectiveFor(office).finishing)
+        val withStaple = office.copy(finishings = listOf(4))
+        assertEquals(4, PrintJobConfig(finishing = 4).effectiveFor(withStaple).finishing)
+        assertEquals(null, PrintJobConfig(finishing = 5).effectiveFor(withStaple).finishing)
+    }
 }

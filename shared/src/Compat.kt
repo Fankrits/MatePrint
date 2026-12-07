@@ -20,6 +20,7 @@ fun PrintJobConfig.effectiveFor(caps: PrinterCapabilities?): PrintJobConfig {
         quality = quality?.takeIf { it in caps.qualities },
         mediaType = mediaType?.takeIf { it in caps.mediaTypes },
         tray = tray?.takeIf { it in caps.trays },
+        finishing = finishing?.takeIf { it in caps.finishings },
         hardMarginMm = caps.minMarginMm,
         customMarginMm = max(customMarginMm, caps.minMarginMm),
         marginMode = if (marginMode == MarginMode.None && !caps.borderless) MarginMode.Default else marginMode,
@@ -41,7 +42,13 @@ fun PrintJobConfig.summary(): String = buildString {
 }
 
 /** Notes about the document itself. Printer limits aren't listed: the settings panel only offers what the printer can do. */
-fun preflightHints(cfg: PrintJobConfig, caps: PrinterCapabilities?, doc: Doc): List<String> {
+fun preflightHints(
+    cfg: PrintJobConfig,
+    caps: PrinterCapabilities?,
+    doc: Doc,
+    loaded: Set<String> = emptySet(),
+    names: Map<PaperSize, String> = emptyMap(),
+): List<String> {
     if (caps == null) return emptyList()
     val job = planJob(cfg, caps, doc)
     val e = job.cfg
@@ -53,6 +60,11 @@ fun preflightHints(cfg: PrintJobConfig, caps: PrinterCapabilities?, doc: Doc): L
         }
         if (cfg.pageRange.isNotBlank() && parsePageRange(cfg.pageRange, doc.count) == null) {
             add("\"${cfg.pageRange.trim()}\" doesn't match any of this document's ${doc.count} pages — every page will print.")
+        }
+        if (loaded.isNotEmpty()) {
+            names[e.paper]?.let { mediaName ->
+                if (mediaName !in loaded) add("${e.paper.name} isn't loaded: the printer will wait for it, or print on what is in the tray.")
+            }
         }
     }
 }

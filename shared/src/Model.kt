@@ -70,6 +70,8 @@ data class PrinterCapabilities(
     val trays: List<String> = emptyList(),
     /** Can sort several copies of a multi-page job (1 2 3, 1 2 3) rather than stack them (1 1, 2 2, 3 3). */
     val collate: Boolean = false,
+    /** IPP finishings enum codes supported by the printer ("none" omitted). */
+    val finishings: List<Int> = emptyList(),
 ) {
     /** Copies and sides are not the app's to set: a file has neither, and the print dialog asks. */
     val local get() = file || dialog
@@ -189,6 +191,8 @@ data class PrintJobConfig(
     val mediaType: String? = null,
     val tray: String? = null,
     val collate: Boolean = true,
+    /** IPP finishings enum code from the printer's own list; null leaves it to the printer. */
+    val finishing: Int? = null,
     /** Set by the printer's limits, never by the person: the edge it can't print on, in mm. */
     val hardMarginMm: Float = 0f,
     val density: Int = 4,
