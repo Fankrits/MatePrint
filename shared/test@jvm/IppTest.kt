@@ -8,6 +8,7 @@ import com.hp.jipp.encoding.KeywordOrName
 import com.hp.jipp.encoding.Resolution
 import com.hp.jipp.encoding.ResolutionUnit
 import com.hp.jipp.encoding.Tag
+import com.hp.jipp.model.JobState
 import com.hp.jipp.model.Operation
 import com.hp.jipp.model.PrintQuality
 import com.hp.jipp.model.Status
@@ -26,7 +27,12 @@ import kotlin.test.assertTrue
 private fun encode(p: IppPacket) = ByteArrayOutputStream().also { IppOutputStream(it).apply { write(p); flush() } }.toByteArray()
 
 /** An IPP printer on localhost, speaking real HTTP, that keeps whatever job it is sent. */
-private class FakeIppPrinter(private val formats: List<String> = listOf("image/pwg-raster", "image/jpeg")) : AutoCloseable {
+private class FakeIppPrinter(
+    private val formats: List<String> = listOf("image/pwg-raster", "image/jpeg"),
+    /** What the printer says about the job it just took, then each time it is asked: the last one repeats. */
+    private val states: List<Pair<JobState, List<String>>> = emptyList(),
+) : AutoCloseable {
+    var asked = 0
     var job: IppPacket? = null
     var body = ByteArray(0)
 
@@ -60,7 +66,15 @@ private class FakeIppPrinter(private val formats: List<String> = listOf("image/p
                 Operation.printJob -> {
                     job = req
                     body = all.copyOfRange(packetLength, all.size)
-                    IppPacket(Status.successfulOk, req.requestId, groupOf(Tag.jobAttributes, Types.jobId.of(7)))
+                    val first = states.firstOrNull()
+                    IppPacket(
+                        Status.successfulOk, req.requestId,
+                        groupOf(Tag.jobAttributes, listOfNotNull(Types.jobId.of(7), first?.let { Types.jobState.of(it.first) }, first?.let { Types.jobStateReasons.of(it.second.ifEmpty { listOf("none") }) })),
+                    )
+                }
+                Operation.getJobAttributes -> {
+                    val (state, why) = states[minOf(++asked, states.lastIndex)]
+                    IppPacket(Status.successfulOk, req.requestId, groupOf(Tag.jobAttributes, Types.jobState.of(state), Types.jobStateReasons.of(why.ifEmpty { listOf("none") })))
                 }
                 else -> IppPacket(Status.serverErrorOperationNotSupported, req.requestId)
             }
@@ -176,6 +190,30 @@ class IppTest {
             assertEquals(4, pages.size) // the sample document has 4 pages, 1 per sheet
             assertEquals(595 to 842, pages[0].widthPixels to pages[0].heightPixels) // A4 at 72 dpi
         }
+    }
+
+    private suspend fun send(fake: FakeIppPrinter, link: IppLink = IppLink(pollMs = 5, waitMs = 100)): String {
+        val probe = link.probe(fake.address)
+        val printer = Printer("t", probe.name, Transport.Wifi, fake.address, Protocol.Ipp, probe.caps, probe.ipp)
+        return link.print(printer, SampleDoc, PrintJobConfig(printerId = "t", color = false, dpi = 72))
+    }
+
+    @Test
+    fun `says so when the printer finishes the job, drops it, or is stuck on it`() = runBlocking {
+        val done = listOf(JobState.pending to emptyList<String>(), JobState.processing to emptyList(), JobState.completed to listOf("job-completed-successfully"))
+        FakeIppPrinter(states = done).use { assertEquals("Sent to Fake LaserJet as job #7", send(it)) }
+
+        val dropped = listOf(JobState.processing to emptyList<String>(), JobState.aborted to listOf("media-empty-error", "none"))
+        FakeIppPrinter(states = dropped).use { fake ->
+            val e = assertFailsWith<IllegalStateException> { send(fake) }
+            assertEquals("Fake LaserJet stopped the job: it is out of paper.", e.message)
+        }
+
+        val stuck = listOf(JobState.pending to emptyList<String>(), JobState.processingStopped to listOf("media-jam-warning"))
+        FakeIppPrinter(states = stuck).use { assertEquals("Sent to Fake LaserJet as job #7 — but it is waiting: paper is jammed.", send(it)) }
+
+        val slow = listOf(JobState.processing to emptyList<String>())
+        FakeIppPrinter(states = slow).use { assertEquals("Sent to Fake LaserJet as job #7 (still printing)", send(it)) }
     }
 
     @Test

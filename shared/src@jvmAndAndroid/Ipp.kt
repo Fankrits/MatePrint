@@ -6,6 +6,7 @@ import com.hp.jipp.encoding.IppOutputStream
 import com.hp.jipp.encoding.IppPacket
 import com.hp.jipp.encoding.KeywordOrName
 import com.hp.jipp.encoding.Tag
+import com.hp.jipp.model.JobState
 import com.hp.jipp.model.MediaCol
 import com.hp.jipp.model.MediaSizeSupported
 import com.hp.jipp.model.PrintQuality
@@ -174,7 +175,26 @@ private fun mediaOf(printer: Printer, e: PrintJobConfig): Attribute<*>? {
     )
 }
 
-class IppLink : PrinterLink {
+/** What a job-state-reasons keyword means to a person: "media-empty-error" -> "it is out of paper". Unknown ones are shown as they are. */
+internal fun reasonText(keyword: String): String = when (keyword.removeSuffix("-error").removeSuffix("-warning").removeSuffix("-report")) {
+    "media-empty", "media-needed" -> "it is out of paper"
+    "media-jam" -> "paper is jammed"
+    "toner-empty", "marker-supply-empty" -> "it is out of toner or ink"
+    "toner-low", "marker-supply-low" -> "toner or ink is low"
+    "cover-open", "door-open", "interlock-open" -> "a cover is open"
+    "document-format-error", "document-unprintable", "document-format-not-supported" -> "it couldn't read what was sent"
+    "none" -> ""
+    else -> keyword
+}
+
+/** Reasons worth telling someone, in words, without the "none" every idle printer reports. */
+private fun reasons(keywords: List<String>) = keywords.map(::reasonText).filter { it.isNotEmpty() }.distinct().joinToString(", ")
+
+class IppLink(
+    /** How often to ask the printer about the job, and for how long, after sending it. */
+    private val pollMs: Long = 1_000,
+    private val waitMs: Long = 20_000,
+) : PrinterLink {
 
     /** Runs [block] off the main thread and turns network failures into something a person can act on. */
     private suspend fun <T> network(address: String, block: () -> T): T = withContext(Dispatchers.IO) {
@@ -186,6 +206,30 @@ class IppLink : PrinterLink {
     }
 
     override suspend fun discover(): List<Found> = discoverIpp()
+
+    /**
+     * Watches the job for a few seconds so a printer that takes the job and then drops it (wrong paper, a jam, data it can't read)
+     * is reported instead of "Sent". Returns text to add to the "Sent to" message; throws if the printer gave the job up.
+     * A printer that doesn't report a job state is believed.
+     */
+    private fun followJob(uri: URI, name: String, id: Int?, first: JobState?, firstReasons: List<String>): String {
+        var state = first ?: return ""
+        var why = firstReasons
+        val deadline = System.currentTimeMillis() + waitMs
+        while (state == JobState.pending || state == JobState.processing) {
+            if (id == null || System.currentTimeMillis() >= deadline) return " (still printing)"
+            Thread.sleep(pollMs)
+            val r = HttpIpp.send(uri, IppPacket.getJobAttributes(uri, id, Types.jobState, Types.jobStateReasons).build())
+            state = r.getValue(Tag.jobAttributes, Types.jobState) ?: return ""
+            why = r.getValues(Tag.jobAttributes, Types.jobStateReasons)
+        }
+        val detail = reasons(why)
+        return when (state) {
+            JobState.aborted, JobState.canceled -> throw IllegalStateException("$name stopped the job" + if (detail.isEmpty()) "." else ": $detail.")
+            JobState.processingStopped, JobState.pendingHeld -> " — but it is waiting" + if (detail.isEmpty()) "." else ": $detail."
+            else -> ""
+        }
+    }
 
     override suspend fun probe(address: String): Probe = network(address) {
         val uri = ippUri(address)
@@ -260,6 +304,8 @@ class IppLink : PrinterLink {
             )
         }
         check(resp.code < 0x100) { "${printer.name} refused the job (${resp.status})" }
-        "Sent to ${printer.name}" + (resp.getValue(Tag.jobAttributes, Types.jobId)?.let { " as job #$it" } ?: "")
+        val id = resp.getValue(Tag.jobAttributes, Types.jobId)
+        val sent = "Sent to ${printer.name}" + (id?.let { " as job #$it" } ?: "")
+        sent + followJob(uri, printer.name, id, resp.getValue(Tag.jobAttributes, Types.jobState), resp.getValues(Tag.jobAttributes, Types.jobStateReasons))
     }
 }
