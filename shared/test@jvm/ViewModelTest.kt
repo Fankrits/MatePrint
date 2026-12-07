@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private class FakeLink(var answer: Probe? = null) : PrinterLink {
@@ -53,5 +54,17 @@ class ViewModelTest {
         assertEquals(7, vm.printers.first { it.id == "10.0.0.5" }.caps.maxCopies)
         vm.refresh(PdfPrinter) // built in: nothing to ask
         assertTrue(vm.printers.any { it.id == "pdf" })
+    }
+
+    @Test
+    fun `status is null for built-in printers and when the link throws`() = runBlocking {
+        val failing = object : PrinterLink {
+            override suspend fun probe(address: String) = error("no")
+            override suspend fun discover() = emptyList<Found>()
+            override suspend fun print(printer: Printer, doc: Doc, cfg: PrintJobConfig) = "no"
+        }
+        val vm = PrintViewModel(saved = null, link = failing, system = null)
+        assertNull(vm.status(PdfPrinter))
+        assertNull(vm.status(Printer("10.0.0.5", "Brother", Transport.Wifi, "10.0.0.5", Protocol.Ipp, office)))
     }
 }

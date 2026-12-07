@@ -149,6 +149,10 @@ class PrintViewModel(
         if (i >= 0) printers[i] = printers[i].copy(name = probe.name, caps = probe.caps, ipp = probe.ipp)
     }
 
+    /** Live state and supplies for [p]; null for built-in printers, without a link, or when the printer doesn't answer. */
+    suspend fun status(p: Printer): PrinterStatus? =
+        if (p.builtIn || p.protocol == Protocol.System) null else runCatching { link?.status(p) }.getOrNull()
+
     /** Whether this platform can talk to printers by address: where it can't, the + on the Printers screen has nothing to offer. */
     val canAddPrinters get() = link != null
 
@@ -318,7 +322,7 @@ fun App() {
             }
         }
         inspected?.let { p ->
-            InspectorSheet(p, onRemove = { vm.removePrinter(p); inspected = null; say("Removed ${p.name}") }) { inspected = null }
+            InspectorSheet(p, vm, onRemove = { vm.removePrinter(p); inspected = null; say("Removed ${p.name}") }) { inspected = null }
         }
         if (adding) AddPrinterDialog(vm) { added ->
             adding = false

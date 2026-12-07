@@ -88,7 +88,11 @@ object HttpIpp : IppClientTransport {
             c.setRequestProperty("Content-Type", "application/ipp")
             c.setChunkedStreamingMode(64 * 1024)
             c.outputStream.use { out -> IppOutputStream(out).apply { write(packet); flush() }; body(out) }
-            if (c.responseCode != 200) throw IOException("Printer answered HTTP ${c.responseCode}")
+            when (c.responseCode) {
+                200 -> Unit
+                401, 403 -> throw IOException("The printer wants an administrator sign-in for this")
+                else -> throw IOException("Printer answered HTTP ${c.responseCode}")
+            }
             return c.inputStream.use { IppInputStream(it).readPacket() }
         } finally {
             c.disconnect()
@@ -259,6 +263,13 @@ class IppLink(
         val resp = HttpIpp.send(uri, IppPacket.getPrinterAttributes(uri).build())
         check(resp.code < 0x100) { "Printer refused the request (${resp.status})" }
         readProbe(resp, address)
+    }
+
+    override suspend fun status(printer: Printer): PrinterStatus = network(printer.address) {
+        val uri = ippUri(printer.address)
+        val resp = HttpIpp.send(uri, IppPacket.getPrinterAttributes(uri, statusAttributes).build())
+        check(resp.code < 0x100) { "${printer.name} refused the request (${resp.status})" }
+        readStatus(resp)
     }
 
     override suspend fun print(printer: Printer, doc: Doc, cfg: PrintJobConfig): String = network(printer.address) {

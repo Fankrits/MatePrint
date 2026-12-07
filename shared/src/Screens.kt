@@ -294,7 +294,7 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InspectorSheet(p: Printer, onRemove: () -> Unit, onDismiss: () -> Unit) {
+fun InspectorSheet(p: Printer, vm: PrintViewModel, onRemove: () -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
@@ -324,6 +324,23 @@ fun InspectorSheet(p: Printer, onRemove: () -> Unit, onDismiss: () -> Unit) {
             if (!p.builtIn) {
                 TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove this printer") }
             }
+            var status by remember(p.id) { mutableStateOf<PrinterStatus?>(null) }
+            var reload by remember { mutableIntStateOf(0) }
+            LaunchedEffect(p.id, reload) { status = vm.status(p) }
+            status?.let { s ->
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Status", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { reload++ }) { Text("Refresh") }
+                }
+                val now = buildString {
+                    append(s.phase.label)
+                    if (s.accepting == false) append(if (isEmpty()) "Not accepting jobs" else " · not accepting jobs")
+                }
+                if (now.isNotEmpty()) Detail("Now", now)
+                s.problems.forEach { Detail("Note", it.replaceFirstChar(Char::uppercase)) }
+                s.supplies.forEach { SupplyBar(it) }
+            }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("Feature support", style = MaterialTheme.typography.titleMedium)
             featureRows(p.caps, p.ipp).forEach { r ->
@@ -346,6 +363,21 @@ private fun Detail(label: String, value: String) {
         Text(value, Modifier.weight(0.65f), style = MaterialTheme.typography.bodyMedium)
     }
 }
+
+@Composable
+private fun SupplyBar(s: Supply) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        Row {
+            Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(s.percent?.let { "$it%" } ?: if (s.low) "Low" else "OK", style = MaterialTheme.typography.bodyMedium, color = if (s.low) c.error else c.onSurfaceVariant)
+        }
+        // A bar only when the printer gave a number; colour from the printer, grey when it didn't say.
+        s.percent?.let { LinearProgressIndicator(progress = { it / 100f }, Modifier.fillMaxWidth(), color = s.colorHex?.let(::hexColor) ?: c.primary, trackColor = c.surfaceVariant) }
+    }
+}
+
+private fun hexColor(h: String) = Color(h.removePrefix("#").toLong(16) or 0xFF000000)
 
 @Composable
 private fun SupportBadge(s: Support) {

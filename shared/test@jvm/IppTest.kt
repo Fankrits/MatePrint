@@ -8,11 +8,15 @@ import com.hp.jipp.encoding.ResolutionUnit
 import com.hp.jipp.encoding.Tag
 import com.hp.jipp.model.JobState
 import com.hp.jipp.model.PrintQuality
+import com.hp.jipp.model.PrinterState
 import com.hp.jipp.model.Status
 import com.hp.jipp.model.Types
 import com.hp.jipp.pdl.pwg.PwgReader
+import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.net.InetSocketAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -202,6 +206,37 @@ class IppTest {
 
         val gone = assertFailsWith<IllegalStateException> { link.probe("127.0.0.1:1") } // nothing listens on port 1
         assertTrue("Couldn't reach" in gone.message!!)
+    }
+
+    @Test
+    fun `asks only for the status attributes and reads the answer`() = runBlocking {
+        FakeIppPrinter(extra = listOf(Types.printerState.of(PrinterState.idle), Types.printerStateReasons.of("toner-low-warning"))).use { fake ->
+            val printer = Printer("p", "Fake", Transport.Wifi, fake.address, Protocol.Ipp, IppLink().probe(fake.address).caps)
+            val s = IppLink().status(printer)
+            assertEquals(PrinterPhase.Idle, s.phase)
+            assertEquals(listOf("toner or ink is low"), s.problems)
+            val asked = fake.seen.last().getValues(Tag.operationAttributes, Types.requestedAttributes)
+            assertTrue("printer-state" in asked && "marker-levels" in asked && "media-supported" !in asked)
+        }
+    }
+
+    @Test
+    fun `an http 403 from the printer asks for an administrator`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/ipp/print") { ex ->
+                ex.requestBody.use { it.copyTo(java.io.OutputStream.nullOutputStream()) }
+                ex.sendResponseHeaders(403, -1)
+                ex.close()
+            }
+            start()
+        }
+        try {
+            val uri = ippUri("127.0.0.1:${server.address.port}")
+            val e = assertFailsWith<IOException> { HttpIpp.send(uri, IppPacket.getPrinterAttributes(uri).build()) }
+            assertEquals("The printer wants an administrator sign-in for this", e.message)
+        } finally {
+            server.stop(0)
+        }
     }
 }
 

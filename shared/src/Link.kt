@@ -16,6 +16,12 @@ interface PrinterLink {
 
     /** Sends [doc], laid out as [cfg] says, to [printer]. Returns a short message for the user; throws with a readable one on failure. */
     suspend fun print(printer: Printer, doc: Doc, cfg: PrintJobConfig): String
+
+    suspend fun status(printer: Printer): PrinterStatus = throw UnsupportedOperationException()
+
+    suspend fun jobs(printer: Printer): List<QueueJob> = throw UnsupportedOperationException()
+
+    suspend fun control(printer: Printer, action: Control, jobId: Int? = null): String = throw UnsupportedOperationException()
 }
 
 /** null where no transport exists yet (iOS). */
