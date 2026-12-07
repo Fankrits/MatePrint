@@ -44,6 +44,7 @@ settings:
       apiLevel: 37
       minorApiLevel: 1
   jvm:
+    release: 17
     test:
       freeJvmArgs: [--enable-native-access=ALL-UNNAMED] # Skiko loads its native library when tests decode images
   kotlin:
