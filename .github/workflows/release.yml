@@ -58,7 +58,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4 # apksigner needs a java on PATH
+      - uses: actions/setup-java@v6 # apksigner needs a java on PATH
         with:
           distribution: temurin
           java-version: '21'
@@ -113,7 +113,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: ${{ matrix.jdk }}
