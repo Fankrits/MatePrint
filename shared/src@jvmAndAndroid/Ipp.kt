@@ -371,6 +371,22 @@ class IppLink(
 
         val job = planJob(cfg, printer.caps, doc)
         val e = job.cfg
+        val uri = ippUri(printer.address)
+        val format = if (raster) "image/pwg-raster" else "application/pdf"
+        val attrs = jobAttributes(printer, e, ipp)
+        if ("validate-job" in ipp.operations) {
+            val v = sendHttp(
+                uri,
+                IppPacket.validateJob(uri)
+                    .putOperationAttributes(Types.requestingUserName.of("MatePrint"), Types.documentFormat.of(format))
+                    .putJobAttributes(attrs)
+                    .build(),
+            )
+            if (v.code >= 0x100) {
+                val bad = v.attributeGroups.filter { it.tag == Tag.unsupportedAttributes }.flatMap { g -> g.map { it.name } }
+                error("${printer.name} won't take these settings" + if (bad.isEmpty()) " (${v.status})." else ": ${bad.joinToString()}.")
+            }
+        }
         val space = if (e.color) ColorSpace.Rgb else ColorSpace.Grayscale
         // Paper is fed upright, so a landscape sheet goes out turned a quarter: the raster must match the media, not the reading direction.
         val turned = e.orientation == Orientation.Landscape
@@ -389,9 +405,6 @@ class IppLink(
         val sides = if (!e.duplex) "one-sided" else if (e.shortEdge) "two-sided-short-edge" else "two-sided-long-edge"
         // Built before connecting, so a problem with the pages shows up as itself and not as a dropped connection.
         val pdf = if (raster) null else renderPdf(job, min(e.dpi, SOURCE_DPI)) ?: error("Sending PDFs isn't available on this platform yet.")
-        val uri = ippUri(printer.address)
-        val format = if (raster) "image/pwg-raster" else "application/pdf"
-        val attrs = jobAttributes(printer, e, ipp)
         val twoStep = "create-job" in ipp.operations && "send-document" in ipp.operations
         var createdId: Int? = null
         val resp = if (twoStep) {

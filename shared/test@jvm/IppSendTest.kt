@@ -1,6 +1,7 @@
 package com.fankrits.mateprint
 
 import com.hp.jipp.model.Operation
+import com.hp.jipp.model.Status
 import com.hp.jipp.model.Types
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 private fun ops(vararg o: Operation) = listOf(Types.operationsSupported.of(o.toList()))
@@ -50,6 +52,38 @@ class IppSendTest {
             running.cancelAndJoin()
             assertTrue(caught is CancellationException)
             assertEquals(Operation.cancelJob, fake.seen.last().operation)
+        }
+    }
+
+    @Test
+    fun `settings the printer refuses are reported before anything is sent`() = runBlocking {
+        FakeIppPrinter(
+            extra = ops(Operation.printJob, Operation.validateJob),
+            reject = mapOf(Operation.validateJob to Status.clientErrorAttributesOrValuesNotSupported),
+            unsupported = listOf(Types.sides.unsupported()),
+        ).use { fake ->
+            val e = assertFailsWith<IllegalStateException> { send(fake) }
+            assertTrue("won't take these settings" in e.message!!)
+            assertTrue("sides" in e.message!!)
+            assertTrue(fake.seen.any { it.operation == Operation.validateJob })
+            assertTrue(fake.seen.none { it.operation == Operation.printJob })
+        }
+
+        FakeIppPrinter(
+            extra = ops(Operation.printJob, Operation.validateJob),
+            reject = mapOf(Operation.validateJob to Status.clientErrorNotPossible),
+        ).use { fake ->
+            val e = assertFailsWith<IllegalStateException> { send(fake) }
+            assertTrue("won't take these settings" in e.message!!)
+            assertTrue(fake.seen.none { it.operation == Operation.printJob })
+        }
+    }
+
+    @Test
+    fun `a printer that lists Validate-Job checks settings before printing`() = runBlocking {
+        FakeIppPrinter(extra = ops(Operation.printJob, Operation.validateJob)).use { fake ->
+            send(fake)
+            assertEquals(listOf(Operation.getPrinterAttributes, Operation.validateJob, Operation.printJob), fake.seen.map { it.operation }.take(3))
         }
     }
 }

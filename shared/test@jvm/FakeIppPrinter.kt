@@ -39,6 +39,8 @@ internal class FakeIppPrinter(
     private val reject: Map<Operation, Status> = emptyMap(),
     /** Hold Send-Document open until [close] is called, so a test can cancel while uploading. */
     private val hold: Boolean = false,
+    /** Unsupported attributes to include when rejecting Validate-Job. */
+    private val unsupported: List<Attribute<*>> = emptyList(),
 ) : AutoCloseable {
     var asked = 0
     var job: IppPacket? = null
@@ -66,7 +68,13 @@ internal class FakeIppPrinter(
             seen += req
             // IppPacket.read buffers ahead, so the stream position can't say where the document starts; the packet's own length can.
             val packetLength = encode(req).size
-            val resp = reject[req.operation]?.let { IppPacket(it, req.requestId) } ?: when (req.operation) {
+            val resp = reject[req.operation]?.let { s ->
+                if (req.operation == Operation.validateJob && unsupported.isNotEmpty()) {
+                    IppPacket(s, req.requestId, groupOf(Tag.unsupportedAttributes, unsupported))
+                } else {
+                    IppPacket(s, req.requestId)
+                }
+            } ?: when (req.operation) {
                 Operation.getPrinterAttributes -> IppPacket(
                     Status.successfulOk, req.requestId,
                     groupOf(
