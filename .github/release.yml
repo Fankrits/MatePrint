@@ -1,0 +1,12 @@
+# How GitHub groups the generated release notes (used when docs/release-notes/<tag>.md does not exist).
+changelog:
+  exclude:
+    authors:
+      - dependabot[bot]
+  categories:
+    - title: New
+      labels: [enhancement, feature]
+    - title: Fixed
+      labels: [bug]
+    - title: Everything else
+      labels: ['*']

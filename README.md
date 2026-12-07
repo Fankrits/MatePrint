@@ -29,6 +29,24 @@ Material 3, built with the [Kotlin Toolchain](https://kotlin-toolchain.org/lates
   photo pages are stored as JPEG so the file stays small; text pages stay lossless.
 - Added printers, saved profiles and your last settings are remembered on the device.
 
+## Download
+
+A release built by the [release workflow](docs/releasing.md) has, on the
+[Releases page](https://github.com/Fankrits/mateprint/releases):
+
+| File | For |
+| --- | --- |
+| `MatePrint-<version>.apk` | Android 7.0 or newer, signed with the release key. |
+| `MatePrint-<version>-macos-arm64.dmg` | Macs with Apple silicon. |
+| `MatePrint-<version>-windows-x64.exe` | Windows 10 or newer; installs for the current user, no administrator needed. |
+| `MatePrint-<version>-linux-x64.deb` | Debian, Ubuntu and relatives (`sudo apt install ./MatePrint-*.deb`). |
+| `SHA256SUMS.txt` | Checksums of all of the above. |
+
+The macOS and Windows installers are **not code-signed**. macOS says the developer can't be verified: right-click the app
+and choose Open (or System Settings, Privacy & Security, Open Anyway). Windows SmartScreen says the publisher is unknown:
+More info, Run anyway. There is no iOS download: an iPhone app has to be signed by its developer, so build it yourself with
+Xcode.
+
 ## Not done yet
 
 - Only IPP over plain http, and only printers that accept PWG-Raster or PDF. A printer that takes only Apple Raster (URF)
@@ -61,7 +79,9 @@ scripts/check.sh                    # every platform: iOS compiles, the tests pa
 ./kotlin build -m androidApp -p android -v release   # release APK (needs a signing key, see below)
 ```
 
-The desktop jar (`./kotlin package -m desktopApp -f executable-jar`) runs on Java 17 or newer.
+The desktop jar (`./kotlin package -m desktopApp -f executable-jar`) runs on Java 17 or newer. `scripts/package-desktop.sh
+<version> <dir>` wraps it into the installer for the OS it runs on (dmg, exe or deb); CI and releases are described in
+[docs/releasing.md](docs/releasing.md).
 
 ### Privacy
 
@@ -72,8 +92,9 @@ off for them.
 ### Android signing
 
 A release APK must be signed, and the key must stay out of the repository (`*.jks`, `*.keystore` and `keystore.properties`
-are in `.gitignore`). The toolchain has a `signing` setting under `settings.android` for this; the published APKs were
-instead signed after the build with `apksigner`.
+are in `.gitignore`). The toolchain has a `signing` setting under `settings.android` for this; the published APKs are
+instead signed after the build by `scripts/sign-apk.sh` (zipalign and `apksigner`), with the key held in GitHub secrets
+when the release workflow runs.
 
 ### Android targets API 36 on purpose
 

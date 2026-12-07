@@ -1,0 +1,10 @@
+# Keeps the actions used by the workflows up to date. (Kotlin, Compose and library versions live in module.yaml and
+# libs.versions.toml, which Dependabot does not read.)
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "CI"

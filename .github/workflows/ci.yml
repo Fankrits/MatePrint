@@ -4,11 +4,50 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  workflow_call: # the release workflow runs all of this before it builds anything
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   check:
+    name: All platforms (macOS)
     # A Mac, because only a Mac has Xcode: there the iOS tests really run, and the same job builds Android and desktop.
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: scripts/check.sh
+
+  desktop:
+    name: Desktop tests (${{ matrix.os }})
+    # The desktop app ships for Windows and Linux too, so its tests run there as well.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, kotlin: ./kotlin }
+          - { os: windows-latest, kotlin: ./kotlin.bat }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: ${{ matrix.kotlin }} test -p jvm
+
+  workflows:
+    name: Lint workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker://rhysd/actionlint:1.7.7
+        with:
+          args: -color
