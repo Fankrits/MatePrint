@@ -120,10 +120,10 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
     val printer = vm.printer
     val caps = printer?.caps
     val eff = cfg.effectiveFor(caps)
-    val file = caps?.file == true // Save as PDF: no duplex unit, no copies
+    val local = caps?.local == true // Save as PDF and the print dialog: copies and sides are not ours to set
     fun edit(f: PrintJobConfig.() -> PrintJobConfig) { vm.config = vm.config.f() }
     // Options this printer can't do are not offered at all, so there is nothing to warn about.
-    val canDuplex = !file && caps?.duplex != false
+    val canDuplex = !local && caps?.duplex != false
     val canBorderless = caps?.borderless != false
     val canColor = caps?.color != false
     // A saved profile or an earlier printer may have left an unsupported value in; snap it to what this printer does.
@@ -166,13 +166,13 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
         HorizontalDivider()
 
         Heading("Layout")
-        if (!file) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!local) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Copies", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             FilledTonalIconButton(onClick = { edit { copy(copies = copies - 1) } }, enabled = cfg.copies > 1) { MIcon(Res.drawable.ic_remove, "Fewer copies") }
             Text("${cfg.copies}", Modifier.widthIn(min = 44.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             FilledTonalIconButton(onClick = { edit { copy(copies = copies + 1) } }, enabled = cfg.copies < (caps?.maxCopies ?: 99)) { MIcon(Res.drawable.ic_add, "More copies") }
         }
-        if (!file && caps?.collate == true && cfg.copies > 1) SwitchRow("Collate copies", cfg.collate) { edit { copy(collate = it) } }
+        if (!local && caps?.collate == true && cfg.copies > 1) SwitchRow("Collate copies", cfg.collate) { edit { copy(collate = it) } }
         PagesPerSheet(cfg.pagesPerSheet) { edit { copy(pagesPerSheet = it) } }
         if (cfg.pagesPerSheet > 1) {
             LabeledSlider("Spacing", cfg.gapMm, 0f..20f, "${cfg.gapMm.roundToInt()} mm") { edit { copy(gapMm = it.roundToInt().toFloat()) } }

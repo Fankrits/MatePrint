@@ -62,7 +62,7 @@ fun featureRows(c: PrinterCapabilities): List<FeatureRow> = buildList {
     fun hw(name: String, on: Boolean, yes: String, no: String) =
         add(FeatureRow(name, if (on) Support.Native else Support.Unsupported, if (on) yes else no))
     hw("Color", c.color, "Full-color output", "Converted to black & white")
-    if (!c.file) hw("Duplex", c.duplex, "Two-sided printing", "Prints single-sided")
+    if (!c.local) hw("Duplex", c.duplex, "Two-sided printing", "Prints single-sided")
     hw("Borderless", c.borderless, "Edge-to-edge output", "Default margins apply")
     hw("Custom media size", c.customMedia, "Any size within printer limits", "Listed sizes only")
     add(FeatureRow("Resolution", Support.Native, c.dpi.joinToString(" / ") + " dpi"))

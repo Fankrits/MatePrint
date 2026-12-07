@@ -5,6 +5,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.print.PrintManager
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,10 +26,16 @@ class MainActivity : ComponentActivity() {
             val lock = wifi.createMulticastLock("mateprint-discovery").apply { acquire() }
             AutoCloseable { lock.release() }
         }
+        printManager = getSystemService(PRINT_SERVICE) as PrintManager
         if (savedInstanceState == null) open(intent) // a recreated activity must not reopen what was already handed over
         setContent {
             App()
         }
+    }
+
+    override fun onDestroy() {
+        printManager = null // it belongs to this activity
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

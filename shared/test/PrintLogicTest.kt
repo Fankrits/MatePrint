@@ -52,7 +52,7 @@ class PrintLogicTest {
 
     @Test
     fun `back returns to the screen you came from and home clears the stack`() {
-        val vm = PrintViewModel(saved = null)
+        val vm = testViewModel()
         assertEquals(Dest.Home, vm.dest)
         vm.go(Dest.Preview)
         vm.go(Dest.Preview) // same screen again must not stack up
@@ -110,7 +110,7 @@ class PrintLogicTest {
     fun `saved printers and profiles and settings come back but the page range doesn't`() {
         val added = Printer("10.0.0.5", "Brother", Transport.Wifi, "10.0.0.5", Protocol.Ipp, office)
         val mine = Profile("Mine", PrintJobConfig(color = false))
-        val vm = PrintViewModel(Saved(listOf(added), listOf(mine), PrintJobConfig(printerId = "10.0.0.5", pagesPerSheet = 9, pageRange = "2-3")))
+        val vm = testViewModel(Saved(listOf(added), listOf(mine), PrintJobConfig(printerId = "10.0.0.5", pagesPerSheet = 9, pageRange = "2-3")))
         assertEquals(listOf("10.0.0.5", "pdf"), vm.printers.take(2).map { it.id }) // yours first, then Save as PDF
         assertEquals(2, vm.printers.size)
         assertEquals(listOf(added), vm.saved().printers) // the built-in destinations are never stored
@@ -122,13 +122,13 @@ class PrintLogicTest {
 
     @Test
     fun `a saved choice of a printer that no longer exists falls back to one that does`() {
-        val vm = PrintViewModel(Saved(config = PrintJobConfig(printerId = "gone")))
+        val vm = testViewModel(Saved(config = PrintJobConfig(printerId = "gone")))
         assertEquals(PdfPrinter.id, vm.config.printerId)
     }
 
     @Test
     fun `Save as PDF is selected at first and takes every setting except duplex and copies`() {
-        val vm = PrintViewModel(saved = null)
+        val vm = testViewModel()
         assertEquals(PdfPrinter, vm.printer)
 
         val cfg = PrintJobConfig(duplex = true, copies = 3, pagesPerSheet = 6, gapMm = 8f, marginMode = MarginMode.None, paper = Papers.Roll58, dpi = 600)
@@ -147,7 +147,7 @@ class PrintLogicTest {
     fun `a profile moves you to its printer only while that printer exists`() {
         val added = Printer("10.0.0.5", "Brother", Transport.Wifi, "10.0.0.5", Protocol.Ipp, office)
         val draft = Profile("Draft", PrintJobConfig(printerId = "10.0.0.5", color = false))
-        val vm = PrintViewModel(Saved(listOf(added), listOf(draft)))
+        val vm = testViewModel(Saved(listOf(added), listOf(draft)))
         vm.config = vm.config.copy(printerId = PdfPrinter.id, pageRange = "2")
         val applied = vm.settingsOf(draft)
         assertEquals("10.0.0.5", applied.printerId) // its printer is there, so it switches
@@ -171,7 +171,7 @@ class PrintLogicTest {
     @Test
     fun `a printer you added can be removed but the built-in ones can't`() {
         val added = Printer("10.0.0.5", "Brother", Transport.Wifi, "10.0.0.5", Protocol.Ipp, office)
-        val vm = PrintViewModel(Saved(listOf(added), config = PrintJobConfig(printerId = "10.0.0.5")))
+        val vm = testViewModel(Saved(listOf(added), config = PrintJobConfig(printerId = "10.0.0.5")))
         vm.removePrinter(PdfPrinter)
         assertEquals(2, vm.printers.size) // Save as PDF stays
 

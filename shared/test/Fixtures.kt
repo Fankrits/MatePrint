@@ -55,3 +55,6 @@ val DemoPrinters = listOf(
         ),
     ),
 )
+
+/** A view model that knows no way to reach a printer or open a print dialog, so a test sees only the built-in Save as PDF and what it adds itself. */
+fun testViewModel(saved: Saved? = null) = PrintViewModel(saved, link = null, system = null)

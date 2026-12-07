@@ -7,7 +7,7 @@ enum class Transport(val label: String) { Wifi("Wi-Fi / LAN"), Usb("USB OTG"), B
 
 @Serializable
 enum class Protocol(val label: String) {
-    Ipp("IPP / PWG-Raster"), JetDirect("JetDirect raw"), EscPos("ESC/POS"), Tspl("TSPL"), Pdf("PDF file")
+    Ipp("IPP / PWG-Raster"), JetDirect("JetDirect raw"), EscPos("ESC/POS"), Tspl("TSPL"), Pdf("PDF file"), System("System print dialog")
 }
 
 @Serializable
@@ -53,6 +53,8 @@ data class PrinterCapabilities(
     val dpi: List<Int>,
     /** Writes a file instead of printing on paper, so duplex and copies mean nothing. */
     val file: Boolean = false,
+    /** The device's own print dialog takes it from here, and asks for copies and sides itself. */
+    val dialog: Boolean = false,
     // Everything below is what only a real printer reports; the defaults are what older saved printers get.
     /** [duplex] means either edge; these say which. */
     val longEdge: Boolean = true,
@@ -69,6 +71,9 @@ data class PrinterCapabilities(
     /** Can sort several copies of a multi-page job (1 2 3, 1 2 3) rather than stack them (1 1, 2 2, 3 3). */
     val collate: Boolean = false,
 ) {
+    /** Copies and sides are not the app's to set: a file has neither, and the print dialog asks. */
+    val local get() = file || dialog
+
     /** A size the printer can print on: one it lists, or one inside its custom range. */
     fun offers(p: PaperSize) = p in paper || (customMedia && (customRange?.contains(p) ?: true))
 }
@@ -95,6 +100,9 @@ data class Printer(
     val ipp: IppExtras? = null,
 ) {
     val isPdf get() = protocol == Protocol.Pdf
+
+    /** Save as PDF and the system print dialog are always listed, never stored, never removed. */
+    val builtIn get() = protocol == Protocol.Pdf || protocol == Protocol.System
 }
 
 @Serializable

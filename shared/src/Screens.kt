@@ -227,8 +227,8 @@ private fun PrinterCard(p: Printer, selected: Boolean, onSelect: () -> Unit, onI
                     Text(p.name, style = MaterialTheme.typography.titleMedium)
                     if (selected) MIcon(Res.drawable.ic_check_circle, "Selected", Modifier.size(18.dp))
                 }
-                Text(if (p.isPdf) p.address else "${p.transport.label} · ${p.address}", style = MaterialTheme.typography.bodyMedium)
-                if (!p.isPdf) Text("${p.protocol.label} · ${if (p.caps.thermal) "Thermal" else "Page printer"}", style = MaterialTheme.typography.bodySmall)
+                Text(if (p.builtIn) p.address else "${p.transport.label} · ${p.address}", style = MaterialTheme.typography.bodyMedium)
+                if (!p.builtIn) Text("${p.protocol.label} · ${if (p.caps.thermal) "Thermal" else "Page printer"}", style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = onInspect) { Text("Details") }
         }
@@ -305,14 +305,17 @@ fun InspectorSheet(p: Printer, onRemove: () -> Unit, onDismiss: () -> Unit) {
                 Detail("Output", "One PDF page per sheet, saved where you choose")
                 // The honest limit of laying pages out ourselves: everything is drawn as a picture.
                 Detail("Text", "Pages are saved as pictures, so text in the PDF can't be selected or searched")
+            } else if (p.protocol == Protocol.System) {
+                Detail("Output", "The finished pages go to your device's own print dialog, which lists every printer it knows")
+                Detail("Set there", "Printer, copies, sides, and the paper in the tray")
             } else {
                 Detail("Connection", p.transport.label)
                 Detail("Address", p.address)
                 Detail("Language", p.protocol.label)
                 Detail("Type", if (p.caps.thermal) "Thermal (1-bit head)" else "Page printer")
             }
-            // Save as PDF is built in; only a printer you added can go.
-            if (!p.isPdf) {
+            // Save as PDF and the print dialog are built in; only a printer you added can go.
+            if (!p.builtIn) {
                 TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove this printer") }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))

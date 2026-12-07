@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class ExportTest {
     @Test
     fun `the PDF follows the settings chosen while Save as PDF is selected`() = runBlocking {
-        val vm = PrintViewModel(saved = null)
+        val vm = testViewModel()
         assertEquals(PdfPrinter, vm.printer)
         assertFailsWith<IllegalStateException> { vm.exportPdf() } // nothing open yet
         vm.open(List(4) { Picked("p$it.png", png(40, 40)) })
@@ -26,7 +26,7 @@ class ExportTest {
 
     @Test
     fun `the page range limits the PDF, and a PDF is exported rather than printed`() = runBlocking {
-        val vm = PrintViewModel(saved = null)
+        val vm = PrintViewModel(saved = null, system = null) // with the real IPP link, which says what it can't do
         vm.open(List(4) { Picked("p$it.png", png(40, 40)) })
         vm.config = vm.config.copy(pageRange = "2-3", dpi = 150)
         val pdf = openPdf(vm.exportPdf())

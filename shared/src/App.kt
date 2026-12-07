@@ -54,13 +54,14 @@ fun MIcon(res: DrawableResource, description: String? = null, modifier: Modifier
 class PrintViewModel(
     saved: Saved? = Store.load(),
     private val link: PrinterLink? = platformPrinterLink(),
+    private val system: SystemPrint? = platformSystemPrint(),
 ) : ViewModel() {
     var config by mutableStateOf(PrintJobConfig(printerId = PdfPrinter.id)) // the one destination that works with nothing set up
 
     val profiles = mutableStateListOf<Profile>()
 
-    /** Printers you added come first, then Save as PDF. */
-    val printers = mutableStateListOf(PdfPrinter)
+    /** Printers you added come first, then the system print dialog (where there is one), then Save as PDF. */
+    val printers = mutableStateListOf(*listOfNotNull(SystemPrinter.takeIf { system != null }, PdfPrinter).toTypedArray())
     val printer: Printer? get() = printers.find { it.id == config.printerId }
 
     /** What gets printed; null until a file is opened. */
@@ -77,7 +78,7 @@ class PrintViewModel(
             it.config?.let { c -> config = c.copy(pageRange = "") } // no document is open yet; a range typed last time was for another one
         }
         // A printer that was removed (or a settings file from another version) must not leave nothing selected.
-        if (printers.none { it.id == config.printerId }) config = config.copy(printerId = printers.first().id)
+        if (printers.none { it.id == config.printerId }) config = config.copy(printerId = PdfPrinter.id)
     }
 
     private fun show(next: Doc) {
@@ -115,11 +116,11 @@ class PrintViewModel(
     fun deselectProfile() { config = PrintJobConfig(printerId = config.printerId, pageRange = config.pageRange) }
 
     /** What should survive closing the app: the printers you added (not the built-in ones), your profiles and the current settings. */
-    fun saved() = Saved(printers.filter { !it.isPdf }, profiles.toList(), config)
+    fun saved() = Saved(printers.filter { !it.builtIn }, profiles.toList(), config)
 
     /** Forgets a printer you added. Save as PDF stays; if it was selected, Save as PDF takes over. */
     fun removePrinter(p: Printer) {
-        if (p.isPdf) return
+        if (p.builtIn) return
         printers.remove(p)
         if (config.printerId == p.id) config = config.copy(printerId = PdfPrinter.id)
     }
@@ -130,20 +131,26 @@ class PrintViewModel(
         val job = planJob(config, PdfCaps, checkNotNull(doc) { "Open a file first." }) // the same plan the preview shows while Save as PDF is selected
         busy = true
         try {
-            return withContext(Dispatchers.Default) { renderPdf(job, job.cfg.dpi) } ?: error("Saving PDFs isn't available on this platform yet.")
+            return pdf(job)
         } finally {
             busy = false
         }
     }
 
+    private suspend fun pdf(job: Job): ByteArray =
+        withContext(Dispatchers.Default) { renderPdf(job, job.cfg.dpi) } ?: error("Saving PDFs isn't available on this platform yet.")
+
     /** Asks the printer again what it can do, so one added by an older version gets the newer settings. Keeps what it had, quietly, if it can't be reached. */
     suspend fun refresh(p: Printer) {
         val l = link ?: return
-        if (p.isPdf) return
+        if (p.builtIn) return
         val probe = runCatching { l.probe(p.address) }.getOrNull() ?: return
         val i = printers.indexOfFirst { it.id == p.id }
         if (i >= 0) printers[i] = printers[i].copy(name = probe.name, caps = probe.caps, ipp = probe.ipp)
     }
+
+    /** Whether this platform can talk to printers by address: where it can't, the + on the Printers screen has nothing to offer. */
+    val canAddPrinters get() = link != null
 
     /** True while talking to a printer, so a second tap can't send the job twice. */
     var busy by mutableStateOf(false)
@@ -172,12 +179,15 @@ class PrintViewModel(
     /** Sends the current job to the selected printer. Returns what to tell the user; throws a readable error. */
     suspend fun print(): String {
         val p = checkNotNull(printer) { "Pick a printer first." }
-        val l = checkNotNull(link) { "Printing isn't available on this platform yet." }
         val d = checkNotNull(doc) { "Open a file first." }
         check(!busy) { "Wait for the current job to finish." }
         busy = true
         try {
-            return l.print(p, d, config)
+            if (p.protocol == Protocol.System) {
+                val job = planJob(config, p.caps, d)
+                return checkNotNull(system) { "This device has no print dialog to open." }.print(job, pdf(job))
+            }
+            return checkNotNull(link) { "Printing isn't available on this platform yet." }.print(p, d, config)
         } finally {
             busy = false
         }
@@ -278,7 +288,7 @@ fun App() {
                         },
                         actions = {
                             when {
-                                dest == Dest.Printers -> IconButton({ adding = true }) { MIcon(Res.drawable.ic_add, "Add printer") }
+                                dest == Dest.Printers && vm.canAddPrinters -> IconButton({ adding = true }) { MIcon(Res.drawable.ic_add, "Add printer") }
                                 dest == Dest.Preview -> Box {
                                     var menu by remember { mutableStateOf(false) }
                                     IconButton({ menu = true }) { MIcon(Res.drawable.ic_add, "Add more files") }
