@@ -58,7 +58,7 @@ fun preflightHints(cfg: PrintJobConfig, caps: PrinterCapabilities?, doc: Doc): L
 }
 
 /** Rows for the per-printer inspector: what the hardware does vs. what the app emulates. */
-fun featureRows(c: PrinterCapabilities): List<FeatureRow> = buildList {
+fun featureRows(c: PrinterCapabilities, ipp: IppExtras? = null): List<FeatureRow> = buildList {
     fun hw(name: String, on: Boolean, yes: String, no: String) =
         add(FeatureRow(name, if (on) Support.Native else Support.Unsupported, if (on) yes else no))
     hw("Color", c.color, "Full-color output", "Converted to black & white")
@@ -71,4 +71,12 @@ fun featureRows(c: PrinterCapabilities): List<FeatureRow> = buildList {
     add(FeatureRow("Fit / Fill / 100% scaling", Support.AppSide, "Applied while rasterizing"))
     add(FeatureRow("Image size & position", Support.AppSide, "Sized and placed on the sheet by the app"))
     add(FeatureRow("Pages per sheet & spacing", Support.AppSide, "Any number per sheet, laid out in a grid by the app"))
+    if (ipp != null) {
+        fun can(op: String) = op in ipp.operations
+        add(FeatureRow("Cancel a job", if (can("cancel-job")) Support.Native else Support.Unsupported, if (can("cancel-job")) "From the print queue" else "Cancel it on the printer"))
+        add(FeatureRow("Check settings first", if (can("validate-job")) Support.Native else Support.Unsupported, if (can("validate-job")) "The printer vets the job before it is sent" else "Settings are sent with the job"))
+        if (ipp.finishings.isNotEmpty()) add(FeatureRow("Finishing", Support.Native, "Staple, punch, fold and more"))
+        add(FeatureRow("PIN printing", if (ipp.pinSupported) Support.Native else Support.Unsupported, if (ipp.pinSupported) "Held until the PIN is typed on the printer" else "Prints at once"))
+        add(FeatureRow("Page range", Support.AppSide, "Only the pages asked for are sent"))
+    }
 }

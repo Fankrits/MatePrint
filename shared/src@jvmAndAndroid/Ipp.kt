@@ -6,6 +6,7 @@ import com.hp.jipp.encoding.IppOutputStream
 import com.hp.jipp.encoding.IppPacket
 import com.hp.jipp.encoding.KeywordOrName
 import com.hp.jipp.encoding.Tag
+import com.hp.jipp.model.Finishing
 import com.hp.jipp.model.JobState
 import com.hp.jipp.model.MediaCol
 import com.hp.jipp.model.MediaSizeSupported
@@ -153,7 +154,21 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
     )
     // "Brother DCP-L3560CDW series" says more than the device's own name ("BRW…").
     val name = resp.getValue(g, Types.printerMakeAndModel)?.asString() ?: resp.getValue(g, Types.printerName)?.asString() ?: address
-    return Probe(name, caps, IppExtras(media, formats, resp.getValue(g, Types.pwgRasterDocumentSheetBack) ?: "normal", colorModes.toSet()))
+    val finishings = resp.getValues(g, Types.finishingsSupported).map { it.code }.filter { it != Finishing.none.code }
+    val extras = IppExtras(
+        media, formats, resp.getValue(g, Types.pwgRasterDocumentSheetBack) ?: "normal", colorModes.toSet(),
+        operations = resp.getValues(g, Types.operationsSupported).map { it.name.lowercase() }.toSet(),
+        ippVersions = resp.getValues(g, Types.ippVersionsSupported),
+        info = resp.getValue(g, Types.printerInfo)?.value?.takeIf { it.isNotBlank() },
+        location = resp.getValue(g, Types.printerLocation)?.value?.takeIf { it.isNotBlank() },
+        geoLocation = resp.getValue(g, Types.printerGeoLocation)?.toString(),
+        moreInfo = resp.getValue(g, Types.printerMoreInfo)?.toString(),
+        finishings = finishings,
+        mediaReady = resp.getValues(g, Types.mediaReady).map { it.asString() }.toSet(),
+        pinSupported = (resp.getValue(g, Types.jobPasswordSupported) ?: 0) > 0,
+        identify = resp.getValues(g, Types.identifyActionsSupported).isNotEmpty(),
+    )
+    return Probe(name, caps, extras)
 }
 
 /**

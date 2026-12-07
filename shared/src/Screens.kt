@@ -313,6 +313,12 @@ fun InspectorSheet(p: Printer, onRemove: () -> Unit, onDismiss: () -> Unit) {
                 Detail("Address", p.address)
                 Detail("Language", p.protocol.label)
                 Detail("Type", if (p.caps.thermal) "Thermal (1-bit head)" else "Page printer")
+                p.ipp?.let { ipp ->
+                    ipp.info?.let { Detail("About", it) }
+                    ipp.location?.let { Detail("Location", it) }
+                    ipp.moreInfo?.let { Detail("Web page", it) }
+                    if (ipp.ippVersions.isNotEmpty()) Detail("IPP", ipp.ippVersions.joinToString(", "))
+                }
             }
             // Save as PDF and the print dialog are built in; only a printer you added can go.
             if (!p.builtIn) {
@@ -320,7 +326,7 @@ fun InspectorSheet(p: Printer, onRemove: () -> Unit, onDismiss: () -> Unit) {
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("Feature support", style = MaterialTheme.typography.titleMedium)
-            featureRows(p.caps).forEach { r ->
+            featureRows(p.caps, p.ipp).forEach { r ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(r.name, style = MaterialTheme.typography.bodyLarge)

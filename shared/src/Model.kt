@@ -86,6 +86,16 @@ data class IppExtras(
     val sheetBack: String = "normal",
     /** The print-color-mode values it lists; empty when it doesn't say, which means send either. */
     val colorModes: Set<String> = emptySet(),
+    val operations: Set<String> = emptySet(),
+    val ippVersions: List<String> = emptyList(),
+    val info: String? = null,
+    val location: String? = null,
+    val geoLocation: String? = null,
+    val moreInfo: String? = null,
+    val finishings: List<Int> = emptyList(),
+    val mediaReady: Set<String> = emptySet(),
+    val pinSupported: Boolean = false,
+    val identify: Boolean = false,
 )
 
 @Serializable
