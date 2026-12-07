@@ -23,7 +23,11 @@ case "$(uname -m)" in
   *) arch=x64 ;;
 esac
 kotlin=./kotlin
-[ "$os" = windows ] && kotlin=./kotlin.bat
+if [ "$os" = windows ]; then
+  kotlin=./kotlin.bat
+  # Git Bash's GNU tar cannot unpack the toolchain (it reads C: as a remote host); Windows' own tar can.
+  PATH="/c/Windows/System32:$PATH"
+fi
 
 "$kotlin" package -m desktopApp -f executable-jar
 jar=build/tasks/_desktopApp_executableJarJvm/desktopApp-jvm-executable.jar

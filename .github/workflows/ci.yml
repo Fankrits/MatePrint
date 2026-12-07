@@ -31,8 +31,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, kotlin: ./kotlin }
-          - { os: windows-latest, kotlin: ./kotlin.bat }
+          - { os: ubuntu-latest, run: ./kotlin test -p jvm }
+          # Git Bash's GNU tar cannot unpack the toolchain (it reads C: as a remote host); Windows' own tar can.
+          - { os: windows-latest, run: 'PATH="/c/Windows/System32:$PATH" ./kotlin.bat test -p jvm' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -40,7 +41,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - run: ${{ matrix.kotlin }} test -p jvm
+      - run: ${{ matrix.run }}
 
   workflows:
     name: Lint workflows
