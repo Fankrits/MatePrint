@@ -127,7 +127,13 @@ jobs:
             choco install wixtoolset -y --no-progress
           fi
           printf '%s\n' 'C:\Program Files (x86)\WiX Toolset v3.14\bin' >> "$GITHUB_PATH"
+      - name: Build the jar on Windows (the toolchain only bootstraps from cmd, not Git Bash)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: kotlin.bat package -m desktopApp -f executable-jar
       - run: scripts/package-desktop.sh "$VERSION" dist
+        env:
+          PREBUILT_JAR: ${{ runner.os == 'Windows' && '1' || '' }}
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.os }}

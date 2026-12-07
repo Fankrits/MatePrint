@@ -22,14 +22,10 @@ case "$(uname -m)" in
   arm64 | aarch64) arch=arm64 ;;
   *) arch=x64 ;;
 esac
-kotlin=./kotlin
-if [ "$os" = windows ]; then
-  kotlin=./kotlin.bat
-  # Git Bash's GNU tar cannot unpack the toolchain (it reads C: as a remote host); Windows' own tar can.
-  PATH="/c/Windows/System32:$PATH"
+# PREBUILT_JAR=1 means the caller already built the jar (Windows CI does, from cmd: the toolchain cannot bootstrap in Git Bash).
+if [ -z "${PREBUILT_JAR:-}" ]; then
+  ./kotlin package -m desktopApp -f executable-jar
 fi
-
-"$kotlin" package -m desktopApp -f executable-jar
 jar=build/tasks/_desktopApp_executableJarJvm/desktopApp-jvm-executable.jar
 
 work=$(mktemp -d)

@@ -31,17 +31,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, run: ./kotlin test -p jvm }
-          # Git Bash's GNU tar cannot unpack the toolchain (it reads C: as a remote host); Windows' own tar can.
-          - { os: windows-latest, run: 'PATH="/c/Windows/System32:$PATH" ./kotlin.bat test -p jvm' }
+          - { os: ubuntu-latest }
+          - { os: windows-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - run: ${{ matrix.run }}
+      - run: ./kotlin test -p jvm
+        if: runner.os != 'Windows'
+      # The toolchain's Windows bootstrap only works from cmd; under Git Bash it unpacks with the wrong tar and wants shasum.
+      - run: kotlin.bat test -p jvm
+        if: runner.os == 'Windows'
+        shell: cmd
 
   workflows:
     name: Lint workflows
