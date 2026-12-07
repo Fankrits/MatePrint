@@ -298,7 +298,9 @@ private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPoin
             Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val state = remember(range, steps) { SliderState(value, steps, range) }
-        SideEffect { if (!state.isDragging && state.value != value) state.value = value } // the caller owns the value
-        Slider(state, onValueChange = onChange)
+        // The caller owns the value: changes made elsewhere (a loaded profile, a reset) are copied in when no finger is down...
+        SideEffect { if (!state.isDragging && state.value != value) state.value = value }
+        // ...and a drag moves the thumb itself, because the copy above is skipped while dragging.
+        Slider(state, onValueChange = { state.value = it; onChange(it) })
     }
 }

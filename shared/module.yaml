@@ -34,6 +34,7 @@ dependencies@jvm:
 # Decoding images in tests needs Skia's native library, which the desktop app brings and a bare test run doesn't.
 test-dependencies@jvm:
   - $compose.desktop.currentOs
+  - org.jetbrains.compose.ui:ui-test:1.13.0 # drives the real settings panel with touch and mouse input
 
 dependencies@android:
   - $compose.uiTooling
