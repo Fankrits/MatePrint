@@ -10,6 +10,7 @@ pdfbox = "3.0.8"
 multiplatform-settings = "1.3.0"
 jmdns = "3.6.5"
 navigationevent = "1.2.0"
+material-kolor = "6.1.0"
 
 [libraries]
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
@@ -18,6 +19,7 @@ androidx-lifecycle-viewmodel-compose = { module = "org.jetbrains.androidx.lifecy
 androidx-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
 kmp-printer-esc-pos = { module = "io.github.ringga-dev:kmp_printer-esc_pos", version.ref = "kmp-printer" }
+material-kolor = { module = "com.materialkolor:material-kolor-material3", version.ref = "material-kolor" }
 navigationevent-compose = { module = "androidx.navigationevent:navigationevent-compose", version.ref = "navigationevent" }
 jipp-core = { module = "com.hp.jipp:jipp-core", version.ref = "jipp" }
 jipp-pdl = { module = "com.hp.jipp:jipp-pdl", version.ref = "jipp" }

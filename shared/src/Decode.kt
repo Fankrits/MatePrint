@@ -3,7 +3,7 @@ package com.fankrits.mateprint
 import org.jetbrains.compose.resources.decodeToImageBitmap
 
 private const val MAX_IMAGE_SIDE = 2560
-private const val BAD_IMAGE_MESSAGE = "Couldn't read that image. Try a JPEG or PNG."
+private val BAD_IMAGE_MESSAGE: String get() = tr("Couldn't read that image. Try a JPEG or PNG.")
 
 /** An image as a platform decoder gave it: straight-alpha ARGB pixels of [width]×[height], which may be smaller than the file's own [originalWidth]×[originalHeight]. */
 class Decoded(val width: Int, val height: Int, val argb: IntArray, val originalWidth: Int, val originalHeight: Int)

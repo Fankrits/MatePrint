@@ -84,27 +84,27 @@ private fun ProfileChip(vm: PrintViewModel, p: Profile, selected: Boolean) {
             label = { Text(p.name) },
             interactionSource = source,
             trailingIcon = if (!selected) null else ({
-                Icon(painterResource(Res.drawable.ic_close), "Deselect ${p.name}", Modifier.size(InputChipDefaults.IconSize).clickable { vm.deselectProfile() })
+                Icon(painterResource(Res.drawable.ic_close), tr("Deselect %s", p.name), Modifier.size(InputChipDefaults.IconSize).clickable { vm.deselectProfile() })
             }),
         )
         DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text("Rename") }, onClick = { menu = false; renaming = true })
-            DropdownMenuItem({ Text("Delete") }, onClick = { menu = false; vm.profiles.remove(p) })
+            DropdownMenuItem({ Text(tr("Rename")) }, onClick = { menu = false; renaming = true })
+            DropdownMenuItem({ Text(tr("Delete")) }, onClick = { menu = false; vm.profiles.remove(p) })
         }
     }
     if (renaming) {
         var name by remember { mutableStateOf(p.name) }
         AlertDialog(
             onDismissRequest = { renaming = false },
-            title = { Text("Rename") },
+            title = { Text(tr("Rename")) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true) },
             confirmButton = {
                 TextButton(enabled = name.isNotBlank(), onClick = {
                     vm.profiles.indexOf(p).takeIf { it >= 0 }?.let { vm.profiles[it] = p.copy(name = name.trim()) }
                     renaming = false
-                }) { Text("Save") }
+                }) { Text(tr("Save")) }
             },
-            dismissButton = { TextButton({ renaming = false }) { Text("Cancel") } },
+            dismissButton = { TextButton({ renaming = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -139,10 +139,10 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
             item {
                 AssistChip(
                     onClick = {
-                        if (vm.profiles.none { it.config == cfg }) vm.profiles.add(Profile("${printer?.name ?: "Any printer"} · ${eff.summary()}", cfg))
+                        if (vm.profiles.none { it.config == cfg }) vm.profiles.add(Profile("${printer?.title ?: tr("Any printer")} · ${eff.summary()}", cfg))
                     },
                     leadingIcon = { Icon(painterResource(Res.drawable.ic_add), null, Modifier.size(AssistChipDefaults.IconSize)) },
-                    label = { Text("Save current") },
+                    label = { Text(tr("Save current")) },
                 )
             }
         }
@@ -151,74 +151,74 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(papers) { p -> FilterChip(selected = p == cfg.paper, onClick = { edit { copy(paper = p) } }, label = { Text(p.name) }) }
         }
-        if (caps != null && caps.mediaTypes.isNotEmpty()) ChipChoice("Paper type", listOf(null) + caps.mediaTypes, cfg.mediaType, { it?.pretty() ?: "Printer default" }, scroll = true) { edit { copy(mediaType = it) } }
-        if (caps != null && caps.trays.isNotEmpty()) ChipChoice("Paper tray", listOf(null) + caps.trays, cfg.tray, { it?.pretty() ?: "Automatic" }, scroll = true) { edit { copy(tray = it) } }
+        if (caps != null && caps.mediaTypes.isNotEmpty()) ChipChoice(tr("Paper type"), listOf(null) + caps.mediaTypes, cfg.mediaType, { it?.pretty() ?: tr("Printer default") }, scroll = true) { edit { copy(mediaType = it) } }
+        if (caps != null && caps.trays.isNotEmpty()) ChipChoice(tr("Paper tray"), listOf(null) + caps.trays, cfg.tray, { it?.pretty() ?: tr("Automatic") }, scroll = true) { edit { copy(tray = it) } }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(2f), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                if (canColor) ToggleButton(eff.color, { edit { copy(color = true) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()) { Text("Color") }
-                if (canColor) ToggleButton(!eff.color, { edit { copy(color = false) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()) { Text("B&W") }
+                if (canColor) ToggleButton(eff.color, { edit { copy(color = true) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()) { Text(tr("Color")) }
+                if (canColor) ToggleButton(!eff.color, { edit { copy(color = false) } }, Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()) { Text(tr("B&W")) }
             }
-            if (canDuplex) ToggleButton(cfg.duplex, { edit { copy(duplex = it) } }, Modifier.weight(1f)) { Text("Duplex") }
+            if (canDuplex) ToggleButton(cfg.duplex, { edit { copy(duplex = it) } }, Modifier.weight(1f)) { Text(tr("Duplex")) }
         }
         // Only worth asking when the printer can flip either way.
-        if (cfg.duplex && caps != null && caps.longEdge && caps.shortEdge) SegmentedChoice("Flip on", listOf(false, true), eff.shortEdge, { if (it) "Short edge" else "Long edge" }) { edit { copy(shortEdge = it) } }
+        if (cfg.duplex && caps != null && caps.longEdge && caps.shortEdge) SegmentedChoice(tr("Flip on"), listOf(false, true), eff.shortEdge, { if (it) tr("Short edge") else tr("Long edge") }) { edit { copy(shortEdge = it) } }
 
         HorizontalDivider()
 
-        Heading("Layout")
+        Heading(tr("Layout"))
         if (!local) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Copies", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            FilledTonalIconButton(onClick = { edit { copy(copies = copies - 1) } }, enabled = cfg.copies > 1) { MIcon(Res.drawable.ic_remove, "Fewer copies") }
+            Text(tr("Copies"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            FilledTonalIconButton(onClick = { edit { copy(copies = copies - 1) } }, enabled = cfg.copies > 1) { MIcon(Res.drawable.ic_remove, tr("Fewer copies")) }
             Text("${cfg.copies}", Modifier.widthIn(min = 44.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            FilledTonalIconButton(onClick = { edit { copy(copies = copies + 1) } }, enabled = cfg.copies < (caps?.maxCopies ?: 99)) { MIcon(Res.drawable.ic_add, "More copies") }
+            FilledTonalIconButton(onClick = { edit { copy(copies = copies + 1) } }, enabled = cfg.copies < (caps?.maxCopies ?: 99)) { MIcon(Res.drawable.ic_add, tr("More copies")) }
         }
-        if (!local && caps?.collate == true && cfg.copies > 1) SwitchRow("Collate copies", cfg.collate) { edit { copy(collate = it) } }
+        if (!local && caps?.collate == true && cfg.copies > 1) SwitchRow(tr("Collate copies"), cfg.collate) { edit { copy(collate = it) } }
         FinishingRow(caps, cfg.finishing) { edit { copy(finishing = it) } }
         PagesPerSheet(cfg.pagesPerSheet) { edit { copy(pagesPerSheet = it) } }
         if (cfg.pagesPerSheet > 1) {
-            LabeledSlider("Spacing", cfg.gapMm, 0f..20f, "${cfg.gapMm.roundToInt()} mm") { edit { copy(gapMm = it.roundToInt().toFloat()) } }
+            LabeledSlider(tr("Spacing"), cfg.gapMm, 0f..20f, "${cfg.gapMm.roundToInt()} mm") { edit { copy(gapMm = it.roundToInt().toFloat()) } }
         }
-        ChipChoice("Image size", ImageSizes.all.filter { canBorderless || it != ImageSizes.FullPage }, cfg.imageSize, { it.name }, scroll = true) { edit { copy(imageSize = it) } }
-        SegmentedChoice("Scaling", Scaling.entries, cfg.scaling, { it.label }) { edit { copy(scaling = it) } }
-        SegmentedChoice("Orientation", Orientation.entries, cfg.orientation, { it.label }) { edit { copy(orientation = it) } }
-        SegmentedChoice("Margins", MarginMode.entries.filter { canBorderless || it != MarginMode.None }, cfg.marginMode, { it.label }) { edit { copy(marginMode = it) } }
+        ChipChoice(tr("Image size"), ImageSizes.all.filter { canBorderless || it != ImageSizes.FullPage }, cfg.imageSize, { tr(it.name) }, scroll = true) { edit { copy(imageSize = it) } }
+        SegmentedChoice(tr("Scaling"), Scaling.entries, cfg.scaling, { it.label }) { edit { copy(scaling = it) } }
+        SegmentedChoice(tr("Orientation"), Orientation.entries, cfg.orientation, { it.label }) { edit { copy(orientation = it) } }
+        SegmentedChoice(tr("Margins"), MarginMode.entries.filter { canBorderless || it != MarginMode.None }, cfg.marginMode, { it.label }) { edit { copy(marginMode = it) } }
         if (cfg.marginMode == MarginMode.Custom) {
-            LabeledSlider("Margin", cfg.customMarginMm, ceil(eff.hardMarginMm)..30f, "${cfg.customMarginMm.roundToInt()} mm") { edit { copy(customMarginMm = it.roundToInt().toFloat()) } }
+            LabeledSlider(tr("Margin"), cfg.customMarginMm, ceil(eff.hardMarginMm)..30f, "${cfg.customMarginMm.roundToInt()} mm") { edit { copy(customMarginMm = it.roundToInt().toFloat()) } }
         }
-        ChipChoice("Position", Position.entries, cfg.position, { it.label }, scroll = true) { edit { copy(position = it) } }
+        ChipChoice(tr("Position"), Position.entries, cfg.position, { it.label }, scroll = true) { edit { copy(position = it) } }
         OutlinedTextField(
             value = cfg.pageRange,
             onValueChange = { edit { copy(pageRange = it) } },
-            label = { Text("Page range") },
-            placeholder = { Text("All pages, or e.g. 1-3, 5") },
+            label = { Text(tr("Page range")) },
+            placeholder = { Text(tr("All pages, or e.g. 1-3, 5")) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Heading("Quality")
-        if (caps != null && caps.qualities.isNotEmpty()) ChipChoice("Print quality", listOf(null) + caps.qualities, cfg.quality, { it?.label ?: "Printer default" }) { edit { copy(quality = it) } }
-        ChipChoice("Resolution", caps?.dpi ?: listOf(203, 300, 600, 1200), eff.dpi, { "$it dpi" }) { edit { copy(dpi = it) } }
-        if (!eff.color) ChipChoice("Dithering", Dither.entries.filter { caps?.thermal != true || it != Dither.Grayscale }, cfg.dither, { it.label }) { edit { copy(dither = it) } }
-        LabeledSlider("Contrast", cfg.contrast.toFloat(), -100f..100f, "${cfg.contrast}") { edit { copy(contrast = it.roundToInt()) } }
-        LabeledSlider("Brightness", cfg.brightness.toFloat(), -100f..100f, "${cfg.brightness}") { edit { copy(brightness = it.roundToInt()) } }
+        Heading(tr("Quality"))
+        if (caps != null && caps.qualities.isNotEmpty()) ChipChoice(tr("Print quality"), listOf(null) + caps.qualities, cfg.quality, { it?.label ?: tr("Printer default") }) { edit { copy(quality = it) } }
+        ChipChoice(tr("Resolution"), caps?.dpi ?: listOf(203, 300, 600, 1200), eff.dpi, { "$it dpi" }) { edit { copy(dpi = it) } }
+        if (!eff.color) ChipChoice(tr("Dithering"), Dither.entries.filter { caps?.thermal != true || it != Dither.Grayscale }, cfg.dither, { it.label }) { edit { copy(dither = it) } }
+        LabeledSlider(tr("Contrast"), cfg.contrast.toFloat(), -100f..100f, "${cfg.contrast}") { edit { copy(contrast = it.roundToInt()) } }
+        LabeledSlider(tr("Brightness"), cfg.brightness.toFloat(), -100f..100f, "${cfg.brightness}") { edit { copy(brightness = it.roundToInt()) } }
 
         if (caps?.thermal == true) {
-            Heading("Thermal")
-            LabeledSlider("Density", cfg.density.toFloat(), 1f..8f, "${cfg.density}", steps = 6) { edit { copy(density = it.roundToInt()) } }
-            SwitchRow("Cut after printing", cfg.cutAfter) { edit { copy(cutAfter = it) } }
+            Heading(tr("Thermal"))
+            LabeledSlider(tr("Density"), cfg.density.toFloat(), 1f..8f, "${cfg.density}", steps = 6) { edit { copy(density = it.roundToInt()) } }
+            SwitchRow(tr("Cut after printing"), cfg.cutAfter) { edit { copy(cutAfter = it) } }
         }
         if (printer?.ipp?.pinSupported == true) PinField(vm.pin, printer.ipp.pinMaxLength) { vm.pin = it }
     }
 }
 
 /** "bypass-tray" -> "Bypass tray". */
-private fun String.pretty() = replace('-', ' ').replaceFirstChar { it.uppercase() }
+private fun String.pretty() = tr(replace('-', ' ').replaceFirstChar { it.uppercase() }) // what the printer calls it; translated when we know the word
 
 @Composable
 private fun FinishingRow(caps: PrinterCapabilities?, selected: Int?, onSelect: (Int?) -> Unit) {
     if (caps == null || caps.finishings.isEmpty()) return
-    ChipChoice("Finishing", listOf(null) + caps.finishings, selected, { it?.let(::finishingLabel) ?: "None" }, onSelect = onSelect)
+    ChipChoice(tr("Finishing"), listOf(null) + caps.finishings, selected, { it?.let(::finishingLabel) ?: tr("None") }, onSelect = onSelect)
 }
 
 @Composable
@@ -246,7 +246,7 @@ private fun PagesPerSheet(value: Int, onChange: (Int) -> Unit) {
     val showCustom = custom || value > PAGES_SLIDER_MAX // a bigger count (a saved profile, say) opens in Custom
     var text by remember(value) { mutableStateOf(value.toString()) } // what is typed, which may be empty or 0 on the way to a number
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        LabeledSlider("Pages per sheet", value.coerceAtMost(PAGES_SLIDER_MAX).toFloat(), 1f..PAGES_SLIDER_MAX.toFloat(), "$value", steps = PAGES_SLIDER_MAX - 2) {
+        LabeledSlider(tr("Pages per sheet"), value.coerceAtMost(PAGES_SLIDER_MAX).toFloat(), 1f..PAGES_SLIDER_MAX.toFloat(), "$value", steps = PAGES_SLIDER_MAX - 2) {
             custom = false
             onChange(it.roundToInt())
         }
@@ -257,15 +257,15 @@ private fun PagesPerSheet(value: Int, onChange: (Int) -> Unit) {
                     text = typed.filter { it.isDigit() }.take(2)
                     text.toIntOrNull()?.takeIf { it in 1..MAX_PAGES_PER_SHEET }?.let(onChange) // an empty or 0 field changes nothing yet
                 },
-                label = { Text("Custom number of pages") },
+                label = { Text(tr("Custom number of pages")) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 isError = text.toIntOrNull()?.let { it in 1..MAX_PAGES_PER_SHEET } != true,
-                supportingText = { Text("1 to $MAX_PAGES_PER_SHEET on one sheet") },
+                supportingText = { Text(tr("1 to %s on one sheet", MAX_PAGES_PER_SHEET)) },
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
-            TextButton(onClick = { custom = true }) { Text("Custom") }
+            TextButton(onClick = { custom = true }) { Text(tr("Custom")) }
         }
     }
 }
@@ -322,8 +322,8 @@ private fun PinField(pin: String, maxLength: Int, onChange: (String) -> Unit) {
             val digits = typed.filter { it.isDigit() }
             onChange(if (maxLength > 0) digits.take(maxLength) else digits)
         },
-        label = { Text("PIN to release at the printer") },
-        supportingText = { Text("The job waits on the printer until you type this PIN there.") },
+        label = { Text(tr("PIN to release at the printer")) },
+        supportingText = { Text(tr("The job waits on the printer until you type this PIN there.")) },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),

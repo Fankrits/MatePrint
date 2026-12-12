@@ -20,12 +20,12 @@ private fun isPdf(bytes: ByteArray) = "%PDF-" in bytes.copyOfRange(0, min(bytes.
  * its pages, rendered only when needed. Throws [IllegalArgumentException] with a message fit to show.
  */
 suspend fun openDocument(files: List<Picked>): Doc = withContext(Dispatchers.Default) {
-    require(files.isNotEmpty()) { "Nothing was picked." }
-    files.firstOrNull { it.bytes.size > MAX_FILE_BYTES }?.let { throw IllegalArgumentException("${it.name} is too large to open here (the limit is 100 MB).") }
-    val title = if (files.size == 1) files[0].name.substringBeforeLast('.') else "${files.size} photos"
+    require(files.isNotEmpty()) { tr("Nothing was picked.") }
+    files.firstOrNull { it.bytes.size > MAX_FILE_BYTES }?.let { throw IllegalArgumentException(tr("%s is too large to open here (the limit is 100 MB).", it.name)) }
+    val title = if (files.size == 1) files[0].name.substringBeforeLast('.') else tr("%s photos", files.size)
 
     if (files.any { isPdf(it.bytes) }) {
-        require(files.size == 1) { "Open one PDF at a time." }
+        require(files.size == 1) { tr("Open one PDF at a time.") }
         val pdf = openPdf(files[0].bytes)
         Doc(title, pdf.sizes, { i, dpi -> pdf.render(i, dpi) }, pdf::close)
     } else {

@@ -84,7 +84,7 @@ actual fun writePdf(count: Int, title: String, color: Boolean, sheet: (Int) -> R
         }
 
         check(out.size() + compressed.size <= MAX_PDF_BYTES) {
-            "This PDF would be over ${MAX_PDF_BYTES / 1_000_000} MB. Export fewer pages at a time, or pick a lower resolution."
+            tr("This PDF would be over %s MB. Export fewer pages at a time, or pick a lower resolution.", MAX_PDF_BYTES / 1_000_000)
         }
         offsets[imgObj] = out.size()
         writeAscii(

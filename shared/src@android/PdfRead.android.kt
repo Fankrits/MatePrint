@@ -63,7 +63,7 @@ actual fun openPdf(bytes: ByteArray): PdfFile {
     val tempFile = try {
         File.createTempFile("mateprint-", ".pdf").apply { writeBytes(bytes) }
     } catch (e: IOException) {
-        throw IllegalArgumentException("That file isn't a readable PDF.", e)
+        throw IllegalArgumentException(tr("That file isn't a readable PDF."), e)
     }
 
     var pfd: ParcelFileDescriptor? = null
@@ -73,7 +73,7 @@ actual fun openPdf(bytes: ByteArray): PdfFile {
         renderer = PdfRenderer(pfd)
         val count = renderer.pageCount
         if (count <= 0) {
-            throw IllegalArgumentException("This PDF has no pages.")
+            throw IllegalArgumentException(tr("This PDF has no pages."))
         }
         val sizes = List(count) { i ->
             val page = renderer.openPage(i)
@@ -88,23 +88,23 @@ actual fun openPdf(bytes: ByteArray): PdfFile {
         quietly { renderer?.close() }
         quietly { pfd?.close() }
         tempFile.delete()
-        throw IllegalArgumentException("This PDF is password protected.", e)
+        throw IllegalArgumentException(tr("This PDF is password protected."), e)
     } catch (e: IllegalArgumentException) {
         quietly { renderer?.close() }
         quietly { pfd?.close() }
         tempFile.delete()
-        if (e.message == "This PDF has no pages.") throw e
-        throw IllegalArgumentException("That file isn't a readable PDF.", e)
+        if (e.message == tr("This PDF has no pages.")) throw e
+        throw IllegalArgumentException(tr("That file isn't a readable PDF."), e)
     } catch (e: IOException) {
         quietly { renderer?.close() }
         quietly { pfd?.close() }
         tempFile.delete()
-        throw IllegalArgumentException("That file isn't a readable PDF.", e)
+        throw IllegalArgumentException(tr("That file isn't a readable PDF."), e)
     } catch (e: IllegalStateException) {
         quietly { renderer?.close() }
         quietly { pfd?.close() }
         tempFile.delete()
-        throw IllegalArgumentException("That file isn't a readable PDF.", e)
+        throw IllegalArgumentException(tr("That file isn't a readable PDF."), e)
     }
 }
 

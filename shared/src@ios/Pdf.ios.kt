@@ -60,7 +60,7 @@ private fun sheetImage(src: RowSource): UIImage {
 // ponytail: every sheet goes in as a JPEG (quality 90), so a page of text or a dithered black-and-white page is a little soft
 // and 1-bit output is not exact. The Android and desktop writer keeps those lossless; port its Flate path if that matters.
 actual fun jpegOf(src: RowSource, quality: Int): ByteArray =
-    checkNotNull(UIImageJPEGRepresentation(sheetImage(src), quality / 100.0)) { "Couldn't encode the page." }.toByteArray()
+    checkNotNull(UIImageJPEGRepresentation(sheetImage(src), quality / 100.0)) { tr("Couldn't encode the page.") }.toByteArray()
 
 actual fun writePdf(count: Int, title: String, color: Boolean, sheet: (Int) -> RowSource): ByteArray? {
     require(count > 0) { "PDF must have at least one page" }

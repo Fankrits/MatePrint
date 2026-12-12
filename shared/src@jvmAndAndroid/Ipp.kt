@@ -98,8 +98,8 @@ object HttpIpp : IppClientTransport {
             c.outputStream.use { out -> IppOutputStream(out).apply { write(packet); flush() }; body(out) }
             when (c.responseCode) {
                 200 -> Unit
-                401, 403 -> throw IOException("The printer wants an administrator sign-in for this")
-                else -> throw IOException("Printer answered HTTP ${c.responseCode}")
+                401, 403 -> throw IOException(tr("The printer wants an administrator sign-in for this"))
+                else -> throw IOException(tr("Printer answered HTTP %s", c.responseCode))
             }
             return c.inputStream.use { IppInputStream(it).readPacket() }
         } finally {
@@ -228,22 +228,22 @@ internal fun jobAttributes(printer: Printer, e: PrintJobConfig, ipp: IppExtras, 
     )
 }
 
-/** What a job-state-reasons keyword means to a person: "media-empty-error" -> "it is out of paper". Unknown ones are shown as they are. */
+/** What a job-state-reasons keyword means to a person: "media-empty-error" -> tr("it is out of paper"). Unknown ones are shown as they are. */
 internal fun reasonText(keyword: String): String = when (keyword.removeSuffix("-error").removeSuffix("-warning").removeSuffix("-report")) {
-    "media-empty", "media-needed" -> "it is out of paper"
-    "media-jam" -> "paper is jammed"
-    "toner-empty", "marker-supply-empty" -> "it is out of toner or ink"
-    "toner-low", "marker-supply-low" -> "toner or ink is low"
-    "cover-open", "door-open", "interlock-open" -> "a cover is open"
-    "document-format-error", "document-unprintable", "document-format-not-supported" -> "it couldn't read what was sent"
-    "job-password-wait" -> "it is waiting for the PIN to be typed on the printer"
-    "offline" -> "it is offline"
-    "paused" -> "it is paused"
-    "shutdown" -> "it is turned off"
-    "spool-area-full" -> "its memory is full"
-    "input-tray-missing" -> "a paper tray is missing"
-    "output-area-full" -> "the output tray is full"
-    "marker-waste-full" -> "the waste toner box is full"
+    "media-empty", "media-needed" -> tr("it is out of paper")
+    "media-jam" -> tr("paper is jammed")
+    "toner-empty", "marker-supply-empty" -> tr("it is out of toner or ink")
+    "toner-low", "marker-supply-low" -> tr("toner or ink is low")
+    "cover-open", "door-open", "interlock-open" -> tr("a cover is open")
+    "document-format-error", "document-unprintable", "document-format-not-supported" -> tr("it couldn't read what was sent")
+    "job-password-wait" -> tr("it is waiting for the PIN to be typed on the printer")
+    "offline" -> tr("it is offline")
+    "paused" -> tr("it is paused")
+    "shutdown" -> tr("it is turned off")
+    "spool-area-full" -> tr("its memory is full")
+    "input-tray-missing" -> tr("a paper tray is missing")
+    "output-area-full" -> tr("the output tray is full")
+    "marker-waste-full" -> tr("the waste toner box is full")
     "none" -> ""
     else -> keyword
 }
@@ -262,7 +262,7 @@ class IppLink(
         try {
             block()
         } catch (e: IOException) {
-            throw IllegalStateException("Couldn't reach $address (${e.message}). Is the printer on, and on the same network?", e)
+            throw IllegalStateException(tr("Couldn't reach %s (%s). Is the printer on, and on the same network?", address, e.message), e)
         }
     }
 
@@ -325,7 +325,7 @@ class IppLink(
             cancelId?.let { cancelQuietly(uri, it) }
             if (!sending) throw ex
             throw IllegalStateException(
-                "The connection to $printerName dropped while sending the pages. Check the printer for a paper or toner message, then try again.", ex,
+                tr("The connection to %s dropped while sending the pages. Check the printer for a paper or toner message, then try again.", printerName), ex,
             )
         } catch (ex: Throwable) {
             cancelId?.let { cancelQuietly(uri, it) }
@@ -345,7 +345,7 @@ class IppLink(
         var why = firstReasons
         val deadline = System.currentTimeMillis() + waitMs
         while (state == JobState.pending || state == JobState.processing) {
-            if (id == null || System.currentTimeMillis() >= deadline) return " (still printing)"
+            if (id == null || System.currentTimeMillis() >= deadline) return tr(" (still printing)")
             Thread.sleep(pollMs)
             val r = HttpIpp.send(uri, IppPacket.getJobAttributes(uri, id, Types.jobState, Types.jobStateReasons).build())
             state = r.getValue(Tag.jobAttributes, Types.jobState) ?: return ""
@@ -353,8 +353,8 @@ class IppLink(
         }
         val detail = reasons(why)
         return when (state) {
-            JobState.aborted, JobState.canceled -> throw IllegalStateException("$name stopped the job" + if (detail.isEmpty()) "." else ": $detail.")
-            JobState.processingStopped, JobState.pendingHeld -> " — but it is waiting" + if (detail.isEmpty()) "." else ": $detail."
+            JobState.aborted, JobState.canceled -> throw IllegalStateException(if (detail.isEmpty()) tr("%s stopped the job.", name) else tr("%s stopped the job: %s.", name, detail))
+            JobState.processingStopped, JobState.pendingHeld -> if (detail.isEmpty()) tr(" — but it is waiting.") else tr(" — but it is waiting: %s.", detail)
             JobState.completed -> if (id != null) jobCountsSummary(uri, id) else ""
             else -> ""
         }
@@ -369,24 +369,24 @@ class IppLink(
         val copies = resp.getValues(Tag.jobAttributes, Types.copiesActual).firstOrNull()?.takeIf { it > 1 }
         if (pages == null && sheets == null && copies == null) return ""
         return buildString {
-            append(" — printed")
-            if (pages != null) append(" $pages ${if (pages == 1) "page" else "pages"}")
-            if (sheets != null) append(" on $sheets ${if (sheets == 1) "sheet" else "sheets"}")
-            if (copies != null) append(if (pages == null && sheets == null) " $copies copies" else " ($copies copies)")
+            append(tr(" — printed"))
+            if (pages != null) append(" ").append(pagesText(pages))
+            if (sheets != null) append(" ").append(tr("on %s", if (sheets == 1) tr("%s sheet", sheets) else tr("%s sheets", sheets)))
+            if (copies != null) append(if (pages == null && sheets == null) " ${tr("%s copies", copies)}" else " (${tr("%s copies", copies)})")
         }
     }
 
     override suspend fun probe(address: String): Probe = network(address) {
         val uri = ippUri(address)
         val resp = HttpIpp.send(uri, IppPacket.getPrinterAttributes(uri).build())
-        check(resp.code < 0x100) { "Printer refused the request (${resp.status})" }
+        check(resp.code < 0x100) { tr("Printer refused the request (%s)", resp.status) }
         readProbe(resp, address)
     }
 
     override suspend fun status(printer: Printer): PrinterStatus = network(printer.address) {
         val uri = ippUri(printer.address)
         val resp = HttpIpp.send(uri, IppPacket.getPrinterAttributes(uri, statusAttributes).build())
-        check(resp.code < 0x100) { "${printer.name} refused the request (${resp.status})" }
+        check(resp.code < 0x100) { tr("%s refused the request (%s)", printer.title, resp.status) }
         readStatus(resp)
     }
 
@@ -398,39 +398,39 @@ class IppLink(
             Types.jobOriginatingUserName, Types.jobImpressionsCompleted, Types.jobMediaSheetsCompleted,
         ).putOperationAttributes(Types.whichJobs.of("not-completed")).build()
         val resp = HttpIpp.send(uri, packet)
-        check(resp.code < 0x100) { "${printer.name} refused the request (${resp.status})" }
+        check(resp.code < 0x100) { tr("%s refused the request (%s)", printer.title, resp.status) }
         readJobs(resp)
     }
 
     override suspend fun control(printer: Printer, action: Control, jobId: Int?): String = network(printer.address) {
-        val ipp = checkNotNull(printer.ipp) { "${printer.name} isn't an IPP printer." }
-        check(action.operation in ipp.operations) { "${printer.name} doesn't offer \"${action.label}\"." }
+        val ipp = checkNotNull(printer.ipp) { tr("%s isn't an IPP printer.", printer.title) }
+        check(action.operation in ipp.operations) { tr("%s doesn't offer \"%s\".", printer.title, action.label) }
         val uri = ippUri(printer.address)
         val resp = HttpIpp.send(uri, controlPacket(uri, action, jobId))
         check(resp.code < 0x100) {
             if (resp.status in listOf(Status.clientErrorNotAuthorized, Status.clientErrorNotAuthenticated, Status.clientErrorForbidden)) {
-                "${printer.name} needs an administrator to do that."
+                tr("%s needs an administrator to do that.", printer.title)
             } else {
-                "${printer.name} refused: ${resp.status}"
+                tr("%s refused: %s", printer.title, resp.status)
             }
         }
         when (action) {
-            Control.CancelJob -> "Canceled job #$jobId"
-            Control.HoldJob -> "Held job #$jobId"
-            Control.ReleaseJob -> "Released job #$jobId"
-            Control.Identify -> "Sent find signal to ${printer.name}"
-            Control.Pause -> "Paused ${printer.name}"
-            Control.Resume -> "Resumed ${printer.name}"
-            Control.PurgeJobs -> "Cleared the queue on ${printer.name}"
+            Control.CancelJob -> tr("Canceled job #%s", jobId)
+            Control.HoldJob -> tr("Held job #%s", jobId)
+            Control.ReleaseJob -> tr("Released job #%s", jobId)
+            Control.Identify -> tr("Sent find signal to %s", printer.title)
+            Control.Pause -> tr("Paused %s", printer.title)
+            Control.Resume -> tr("Resumed %s", printer.title)
+            Control.PurgeJobs -> tr("Cleared the queue on %s", printer.title)
         }
     }
 
     override suspend fun print(printer: Printer, doc: Doc, cfg: PrintJobConfig, pin: String?): String = network(printer.address) {
-        val ipp = checkNotNull(printer.ipp) { "${printer.name} isn't an IPP printer." }
+        val ipp = checkNotNull(printer.ipp) { tr("%s isn't an IPP printer.", printer.title) }
         // PWG-Raster streams one sheet at a time, so it comes first. A printer that only takes PDF gets the same sheets as a PDF.
         // ponytail: printers that take only Apple Raster (URF) or JPEG would need another encoder.
         val raster = "image/pwg-raster" in ipp.formats
-        check(raster || "application/pdf" in ipp.formats) { "${printer.name} accepts neither PWG-Raster nor PDF (it takes ${ipp.formats.joinToString()})." }
+        check(raster || "application/pdf" in ipp.formats) { tr("%s accepts neither PWG-Raster nor PDF (it takes %s).", printer.title, ipp.formats.joinToString()) }
 
         val job = planJob(cfg, printer.caps, doc)
         val e = job.cfg
@@ -447,7 +447,7 @@ class IppLink(
             )
             if (v.code >= 0x100) {
                 val bad = v.attributeGroups.filter { it.tag == Tag.unsupportedAttributes }.flatMap { g -> g.map { it.name } }
-                error("${printer.name} won't take these settings" + if (bad.isEmpty()) " (${v.status})." else ": ${bad.joinToString()}.")
+                error(if (bad.isEmpty()) tr("%s won't take these settings (%s).", printer.title, v.status) else tr("%s won't take these settings: %s.", printer.title, bad.joinToString()))
             }
         }
         val space = if (e.color) ColorSpace.Rgb else ColorSpace.Grayscale
@@ -467,7 +467,7 @@ class IppLink(
         }
         val sides = if (!e.duplex) "one-sided" else if (e.shortEdge) "two-sided-short-edge" else "two-sided-long-edge"
         // Built before connecting, so a problem with the pages shows up as itself and not as a dropped connection.
-        val pdf = if (raster) null else renderPdf(job, min(e.dpi, SOURCE_DPI)) ?: error("Sending PDFs isn't available on this platform yet.")
+        val pdf = if (raster) null else renderPdf(job, min(e.dpi, SOURCE_DPI)) ?: error(tr("Sending PDFs isn't available on this platform yet."))
         val twoStep = "create-job" in ipp.operations && "send-document" in ipp.operations
         var createdId: Int? = null
         val resp = if (twoStep) {
@@ -478,8 +478,8 @@ class IppLink(
                     .putJobAttributes(attrs)
                     .build(),
             )
-            check(created.code < 0x100) { "${printer.name} refused the job (${created.status})" }
-            val id = created.getValue(Tag.jobAttributes, Types.jobId) ?: error("${printer.name} refused the job.")
+            check(created.code < 0x100) { tr("%s refused the job (%s)", printer.title, created.status) }
+            val id = created.getValue(Tag.jobAttributes, Types.jobId) ?: error(tr("%s refused the job.", printer.title))
             createdId = id
             val docPacket = IppPacket.sendDocument(uri, id)
                 .putOperationAttributes(
@@ -502,10 +502,10 @@ class IppLink(
         }
         check(resp.code < 0x100) {
             createdId?.let { cancelQuietly(uri, it) }
-            "${printer.name} refused the job (${resp.status})"
+            tr("%s refused the job (%s)", printer.title, resp.status)
         }
         val id = createdId ?: resp.getValue(Tag.jobAttributes, Types.jobId)
-        val sent = "Sent to ${printer.name}" + (id?.let { " as job #$it" } ?: "")
+        val sent = if (id != null) tr("Sent to %s as job #%s", printer.title, id) else tr("Sent to %s", printer.title)
         sent + followJob(uri, printer.name, id, resp.getValue(Tag.jobAttributes, Types.jobState), resp.getValues(Tag.jobAttributes, Types.jobStateReasons))
     }
 }

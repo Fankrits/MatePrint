@@ -13,5 +13,5 @@ internal fun printWithDialog(name: String, pdf: ByteArray, job: PrinterJob = Pri
     Loader.loadPDF(pdf).use { doc ->
         job.jobName = name
         job.setPageable(PDFPageable(doc))
-        if (!job.printDialog()) "Cancelled" else { job.print(); "Sent to ${job.printService?.name ?: "the printer"}" }
+        if (!job.printDialog()) tr("Cancelled") else { job.print(); job.printService?.name?.let { tr("Sent to %s", it) } ?: tr("Sent to the printer") }
     }

@@ -66,7 +66,7 @@ fun SheetPreview(job: Job, sheet: Int, height: Dp = 340.dp, modifier: Modifier =
             throw e
         } catch (e: Throwable) { // a damaged page or an out-of-memory render must not take the app down
             // Keep what was showing for this document; never another document's pictures.
-            Pictures(job.doc, if (value.doc === job.doc) value.bitmaps else emptyMap(), e.message ?: "This page couldn't be drawn.")
+            Pictures(job.doc, if (value.doc === job.doc) value.bitmaps else emptyMap(), e.message ?: tr("This page couldn't be drawn."))
         }
     }
     val pictures = if (loaded.doc === job.doc) loaded else Pictures() // a new document starts blank rather than showing the old one's pages

@@ -46,13 +46,13 @@ actual fun openPdf(bytes: ByteArray): PdfFile {
     val doc = try {
         Loader.loadPDF(bytes)
     } catch (e: InvalidPasswordException) {
-        throw IllegalArgumentException("This PDF is password protected.", e)
+        throw IllegalArgumentException(tr("This PDF is password protected."), e)
     } catch (e: IOException) {
-        throw IllegalArgumentException("That file isn't a readable PDF.", e)
+        throw IllegalArgumentException(tr("That file isn't a readable PDF."), e)
     }
     if (doc.numberOfPages <= 0) {
         doc.close()
-        throw IllegalArgumentException("This PDF has no pages.")
+        throw IllegalArgumentException(tr("This PDF has no pages."))
     }
     return JvmPdfFile(doc)
 }

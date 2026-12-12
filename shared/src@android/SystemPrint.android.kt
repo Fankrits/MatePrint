@@ -19,7 +19,7 @@ var printManager: PrintManager? = null
 
 actual fun platformSystemPrint(): SystemPrint? = SystemPrint { job, pdf ->
     withContext(Dispatchers.Main) {
-        val manager = checkNotNull(printManager) { "The print service isn't ready. Bring MatePrint to the front and try again." }
+        val manager = checkNotNull(printManager) { tr("The print service isn't ready. Bring MatePrint to the front and try again.") }
         // Ask for the paper the pages are laid out on; the person can still change it in the dialog.
         val (w, h) = pageSizeMm(job.cfg)
         fun mils(mm: Float) = (mm / 25.4f * 1000).roundToInt()
@@ -27,7 +27,7 @@ actual fun platformSystemPrint(): SystemPrint? = SystemPrint { job, pdf ->
         val attributes = PrintAttributes.Builder().setMediaSize(if (w > h) upright.asLandscape() else upright).build()
         manager.print(job.doc.name, PdfAdapter(job.doc.name, pdf), attributes)
     }
-    "Choose a printer in the print dialog" // the person finishes in Android's own screen, so there is nothing more to wait for here
+    tr("Choose a printer in the print dialog") // the person finishes in Android's own screen, so there is nothing more to wait for here
 }
 
 private class PdfAdapter(private val name: String, private val pdf: ByteArray) : PrintDocumentAdapter() {

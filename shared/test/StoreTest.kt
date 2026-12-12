@@ -262,4 +262,38 @@ class StoreTest {
         assertNotNull(decodedSmall)
         assertEquals(listOf(manyPrinters.first()), decodedSmall.printers)
     }
+
+    @Test
+    fun `theme choice round trips and an unknown palette keeps everything else`() {
+        val settings = InMemorySettings()
+        Store.save(Saved(themeMode = ThemeMode.Dark, palette = Palette.Teal), settings)
+        val back = Store.load(settings)
+        assertNotNull(back)
+        assertEquals(ThemeMode.Dark, back.themeMode)
+        assertEquals(Palette.Teal, back.palette)
+
+        // A palette from a newer version must not throw away the printers saved beside it.
+        settings.putString("mateprint.saved.0", """{"printers": [], "config": {"printerId": "p1"}, "palette": "Neon"}""")
+        settings.putInt("mateprint.saved.count", 1)
+        val future = Store.load(settings)
+        assertNotNull(future)
+        assertNull(future.palette)
+        assertEquals("p1", future.config?.printerId)
+    }
+
+    @Test
+    fun `view model restores the saved theme and saves a changed one`() {
+        val vm = testViewModel(Saved(themeMode = ThemeMode.Dark, palette = Palette.Teal))
+        assertEquals(ThemeMode.Dark, vm.themeMode)
+        assertEquals(Palette.Teal, vm.palette)
+
+        vm.palette = Palette.Rose
+        assertEquals(Palette.Rose, vm.saved().palette)
+        assertEquals(ThemeMode.Dark, vm.saved().themeMode)
+
+        // Nothing saved yet: Material's own look, following the device.
+        val fresh = testViewModel()
+        assertEquals(ThemeMode.System, fresh.themeMode)
+        assertEquals(Palette.Material, fresh.palette)
+    }
 }

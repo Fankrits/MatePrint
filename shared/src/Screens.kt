@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -28,6 +29,7 @@ import androidx.compose.material3.BottomSheetScaffoldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -56,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fankrits.mateprint.resources.Res
@@ -77,10 +80,10 @@ private fun PrinterHeader(printer: Printer?, onClick: () -> Unit, action: (@Comp
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         ListItem(
             leadingContent = { MIcon(if (printer?.isPdf == true) Res.drawable.ic_description else Res.drawable.ic_print) },
-            supportingContent = { Text(printer?.address ?: "Tap to choose one", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingContent = { Text(printer?.subtitle ?: tr("Tap to choose one"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             trailingContent = action ?: { MIcon(Res.drawable.ic_chevron_right) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        ) { Text(printer?.name ?: "No printer selected") }
+        ) { Text(printer?.title ?: tr("No printer selected")) }
     }
 }
 
@@ -116,9 +119,11 @@ private fun PrinterWarnings(warnings: List<String>, modifier: Modifier = Modifie
 // ───────────────────────── Home ─────────────────────────
 
 /** Where a document can come from. */
-enum class Source(val title: String, val icon: DrawableResource) {
-    Photos("Photos & images", Res.drawable.ic_photo_library),
-    Documents("Documents (PDF)", Res.drawable.ic_article),
+enum class Source(private val en: String, val icon: DrawableResource) {
+    Photos(mark("Photos & images"), Res.drawable.ic_photo_library),
+    Documents(mark("Documents (PDF)"), Res.drawable.ic_article);
+
+    val title: String get() = tr(en)
 }
 
 @Composable
@@ -130,7 +135,7 @@ fun HomeScreen(vm: PrintViewModel, onPrinters: () -> Unit, onPreview: () -> Unit
             vm.doc?.let { doc ->
                 ListItem(
                     modifier = Modifier.clickable(onClick = onPreview),
-                    overlineContent = { Text("Current document") },
+                    overlineContent = { Text(tr("Current document")) },
                     supportingContent = { Text(pagesText(doc.count)) },
                     trailingContent = { MIcon(Res.drawable.ic_chevron_right) },
                 ) { Text(doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -192,18 +197,18 @@ private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onCancel: ((
         PrinterHeader(printer, onPrinters) {
             val file = printer?.isPdf == true
             if (vm.busy && !file && onCancel != null) {
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                TextButton(onClick = onCancel) { Text(tr("Cancel")) }
             } else {
                 Button(onClick = onPrint, enabled = printer != null && !vm.busy) {
-                    Text(if (file) (if (vm.busy) "Exporting…" else "Export") else (if (vm.busy) "Sending…" else "Print"))
+                    Text(if (file) (if (vm.busy) tr("Exporting…") else tr("Export")) else (if (vm.busy) tr("Sending…") else tr("Print")))
                 }
             }
         }
         if (hints.isNotEmpty()) Hints(hints, Modifier.padding(horizontal = 16.dp))
         if (vm.warnings.isNotEmpty()) PrinterWarnings(vm.warnings, Modifier.padding(horizontal = 16.dp))
         Text(
-            "${doc.name} · $sheets ${if (sheets == 1) "sheet" else "sheets"}" +
-                if (job.pageNumbers.size != doc.count) " · ${job.pageNumbers.size} of ${pagesText(doc.count)}" else "",
+            "${doc.name} · ${if (sheets == 1) tr("%s sheet", sheets) else tr("%s sheets", sheets)}" +
+                if (job.pageNumbers.size != doc.count) " · " + tr("%s of %s", job.pageNumbers.size, pagesText(doc.count)) else "",
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         // The pages get whatever height the header and hints leave, so they always sit fully above the sheet.
@@ -225,7 +230,7 @@ private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onCancel: ((
 
 // ───────────────────────── Printers ─────────────────────────
 
-private fun pagesText(n: Int) = "$n ${if (n == 1) "page" else "pages"}"
+internal fun pagesText(n: Int) = if (n == 1) tr("%s page", n) else tr("%s pages", n)
 
 @Composable
 fun PrintersScreen(vm: PrintViewModel, onInspect: (Printer) -> Unit) {
@@ -250,13 +255,13 @@ private fun PrinterCard(p: Printer, selected: Boolean, onSelect: () -> Unit, onI
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(p.name, style = MaterialTheme.typography.titleMedium)
-                    if (selected) MIcon(Res.drawable.ic_check_circle, "Selected", Modifier.size(18.dp))
+                    Text(p.title, style = MaterialTheme.typography.titleMedium)
+                    if (selected) MIcon(Res.drawable.ic_check_circle, tr("Selected"), Modifier.size(18.dp))
                 }
-                Text(if (p.builtIn) p.address else "${p.transport.label} · ${p.address}", style = MaterialTheme.typography.bodyMedium)
-                if (!p.builtIn) Text("${p.protocol.label} · ${if (p.caps.thermal) "Thermal" else "Page printer"}", style = MaterialTheme.typography.bodySmall)
+                Text(if (p.builtIn) p.subtitle else "${p.transport.label} · ${p.address}", style = MaterialTheme.typography.bodyMedium)
+                if (!p.builtIn) Text("${p.protocol.label} · ${if (p.caps.thermal) tr("Thermal") else tr("Page printer")}", style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = onInspect) { Text("Details") }
+            TextButton(onClick = onInspect) { Text(tr("Details")) }
         }
     }
 }
@@ -273,20 +278,20 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
     fun add(a: String) = scope.launch {
         runCatching { vm.addPrinter(a) }
             .onSuccess { onClose(it) }
-            .onFailure { error = it.message ?: "Couldn't add the printer." }
+            .onFailure { error = it.message ?: tr("Couldn't add the printer.") }
     }
     AlertDialog(
         onDismissRequest = { if (!vm.busy) onClose(null) },
-        title = { Text("Add printer") },
+        title = { Text(tr("Add printer")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Printers on this Wi-Fi", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    TextButton(enabled = found != null && !vm.busy, onClick = { search++ }) { Text("Search again") }
+                    Text(tr("Printers on this Wi-Fi"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    TextButton(enabled = found != null && !vm.busy, onClick = { search++ }) { Text(tr("Search again")) }
                 }
                 when (val f = found) {
                     null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else -> if (f.isEmpty()) Text("None found. Enter the address below instead.", style = MaterialTheme.typography.bodyMedium)
+                    else -> if (f.isEmpty()) Text(tr("None found. Enter the address below instead."), style = MaterialTheme.typography.bodyMedium)
                     else f.forEach { p ->
                         ListItem(
                             supportingContent = { Text(p.address) },
@@ -294,11 +299,11 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
                         ) { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
-                Text("Or enter the printer's IP address or host name.", style = MaterialTheme.typography.bodyMedium)
+                Text(tr("Or enter the printer's IP address or host name."), style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it; error = null },
-                    label = { Text("Address") },
+                    label = { Text(tr("Address")) },
                     placeholder = { Text("192.168.1.20") },
                     singleLine = true,
                     isError = error != null,
@@ -312,9 +317,9 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
             TextButton(
                 enabled = address.isNotBlank() && !vm.busy,
                 onClick = { add(address) },
-            ) { Text("Add") }
+            ) { Text(tr("Add")) }
         },
-        dismissButton = { TextButton(enabled = !vm.busy, onClick = { onClose(null) }) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !vm.busy, onClick = { onClose(null) }) { Text(tr("Cancel")) } },
     )
 }
 
@@ -354,33 +359,33 @@ fun InspectorSheet(p: Printer, vm: PrintViewModel, onRemove: () -> Unit, onDismi
                 Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(p.name, style = MaterialTheme.typography.headlineSmall)
+                Text(p.title, style = MaterialTheme.typography.headlineSmall)
                 if (p.isPdf) {
-                    Detail("Output", "One PDF page per sheet, saved where you choose")
+                    Detail(tr("Output"), tr("One PDF page per sheet, saved where you choose"))
                     // The honest limit of laying pages out ourselves: everything is drawn as a picture.
-                    Detail("Text", "Pages are saved as pictures, so text in the PDF can't be selected or searched")
+                    Detail(tr("Text"), tr("Pages are saved as pictures, so text in the PDF can't be selected or searched"))
                 } else if (p.protocol == Protocol.System) {
-                    Detail("Output", "The finished pages go to your device's own print dialog, which lists every printer it knows")
-                    Detail("Set there", "Printer, copies, sides, and the paper in the tray")
+                    Detail(tr("Output"), tr("The finished pages go to your device's own print dialog, which lists every printer it knows"))
+                    Detail(tr("Set there"), tr("Printer, copies, sides, and the paper in the tray"))
                 } else {
-                    Detail("Connection", p.transport.label)
-                    Detail("Address", p.address)
-                    Detail("Language", p.protocol.label)
-                    Detail("Type", if (p.caps.thermal) "Thermal (1-bit head)" else "Page printer")
+                    Detail(tr("Connection"), p.transport.label)
+                    Detail(tr("Address"), p.address)
+                    Detail(tr("Printer language"), p.protocol.label)
+                    Detail(tr("Type"), if (p.caps.thermal) tr("Thermal (1-bit head)") else tr("Page printer"))
                     p.ipp?.let { ipp ->
-                        ipp.info?.let { Detail("About", it) }
-                        ipp.location?.let { Detail("Location", it) }
-                        ipp.moreInfo?.let { Detail("Web page", it) }
-                        if (ipp.ippVersions.isNotEmpty()) Detail("IPP", ipp.ippVersions.joinToString(", "))
+                        ipp.info?.let { Detail(tr("About"), it) }
+                        ipp.location?.let { Detail(tr("Location"), it) }
+                        ipp.moreInfo?.let { Detail(tr("Web page"), it) }
+                        if (ipp.ippVersions.isNotEmpty()) Detail(tr("IPP"), ipp.ippVersions.joinToString(", "))
                     }
                 }
                 // Save as PDF and the print dialog are built in; only a printer you added can go.
                 if (!p.builtIn) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (p.ipp != null && "get-jobs" in p.ipp.operations) {
-                            TextButton(onClick = { showQueue = true }) { Text("Print queue") }
+                            TextButton(onClick = { showQueue = true }) { Text(tr("Print queue")) }
                         }
-                        TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove this printer") }
+                        TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(tr("Remove this printer")) }
                     }
                 }
                 var status by remember(p.id) { mutableStateOf<PrinterStatus?>(null) }
@@ -388,20 +393,20 @@ fun InspectorSheet(p: Printer, vm: PrintViewModel, onRemove: () -> Unit, onDismi
                 status?.let { s ->
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Status", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { reload++ }) { Text("Refresh") }
+                        Text(tr("Status"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { reload++ }) { Text(tr("Refresh")) }
                     }
                     val now = buildString {
                         append(s.phase.label)
-                        if (s.accepting == false) append(if (isEmpty()) "Not accepting jobs" else " · not accepting jobs")
+                        if (s.accepting == false) append(if (isEmpty()) tr("Not accepting jobs") else " · " + tr("not accepting jobs"))
                     }
-                    if (now.isNotEmpty()) Detail("Now", now)
-                    s.problems.forEach { Detail("Note", it.replaceFirstChar(Char::uppercase)) }
-                    s.supplies.forEach { SupplyBar(it) }
+                    if (now.isNotEmpty()) Detail(tr("Now"), now)
+                    s.problems.forEach { Detail(tr("Note"), it.replaceFirstChar(Char::uppercase)) }
+                    if (s.supplies.isNotEmpty()) SupplyGauges(s.supplies)
                 }
                 if (controls.isNotEmpty()) {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Text("Control", style = MaterialTheme.typography.titleMedium)
+                    Text(tr("Control"), style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         controls.forEach { c ->
                             OutlinedButton(
@@ -412,7 +417,7 @@ fun InspectorSheet(p: Printer, vm: PrintViewModel, onRemove: () -> Unit, onDismi
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Feature support", style = MaterialTheme.typography.titleMedium)
+                Text(tr("Feature support"), style = MaterialTheme.typography.titleMedium)
                 featureRows(p.caps, p.ipp).forEach { r ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -429,13 +434,13 @@ fun InspectorSheet(p: Printer, vm: PrintViewModel, onRemove: () -> Unit, onDismi
     if (confirmPurge) {
         AlertDialog(
             onDismissRequest = { confirmPurge = false },
-            title = { Text("Clear the queue?") },
-            text = { Text("This removes every job waiting on the printer, including other people's.") },
+            title = { Text(tr("Clear the queue?")) },
+            text = { Text(tr("This removes every job waiting on the printer, including other people's.")) },
             confirmButton = {
-                TextButton(onClick = { confirmPurge = false; runControl(Control.PurgeJobs) }) { Text("Clear") }
+                TextButton(onClick = { confirmPurge = false; runControl(Control.PurgeJobs) }) { Text(tr("Clear")) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmPurge = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmPurge = false }) { Text(tr("Cancel")) }
             },
         )
     }
@@ -472,23 +477,23 @@ fun QueueSheet(p: Printer, vm: PrintViewModel, onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Print queue", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    TextButton(enabled = !acting, onClick = { reload++ }) { Text("Refresh") }
+                    Text(tr("Print queue"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    TextButton(enabled = !acting, onClick = { reload++ }) { Text(tr("Refresh")) }
                 }
                 when (val r = state) {
                     null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     else -> r.fold(
                         onFailure = { e ->
-                            Text(e.message ?: "Couldn't load the print queue.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                            Text(e.message ?: tr("Couldn't load the print queue."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                         },
                         onSuccess = { list ->
                             if (list.isEmpty()) {
-                                Text("Nothing is waiting.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(tr("Nothing is waiting."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 list.forEach { job ->
                                     val subtitle = buildString {
                                         append(job.phase.label)
-                                        job.pages?.let { append(" · $it ${if (it == 1) "page" else "pages"}") }
+                                        job.pages?.let { append(" · " + pagesText(it)) }
                                         if (job.problems.isNotEmpty()) append(" · ${job.problems.joinToString(", ")}")
                                     }
                                     val actions = buildList {
@@ -527,16 +532,30 @@ private fun Detail(label: String, value: String) {
     }
 }
 
+/** Every consumable in one row of rings (scrolls sideways if there are many): the ring fills to the level, in the printer's own colour. */
 @Composable
-private fun SupplyBar(s: Supply) {
+internal fun SupplyGauges(supplies: List<Supply>, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        supplies.forEach { SupplyRing(it) }
+    }
+}
+
+@Composable
+private fun SupplyRing(s: Supply) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth()) {
-        Row {
-            Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Text(s.percent?.let { "$it%" } ?: if (s.low) "Low" else "OK", style = MaterialTheme.typography.bodyMedium, color = if (s.low) c.error else c.onSurfaceVariant)
+    Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            // A ring at the level only when the printer gave a number; otherwise an empty ring and just "OK" or "Low".
+            CircularProgressIndicator(
+                progress = { (s.percent ?: 0) / 100f }, Modifier.size(56.dp),
+                color = s.colorHex?.let(::hexColor) ?: c.primary, trackColor = c.surfaceVariant, strokeWidth = 6.dp,
+            )
+            Text(
+                s.percent?.let { "$it%" } ?: if (s.low) tr("Low") else tr("OK"),
+                style = MaterialTheme.typography.labelLarge, color = if (s.low) c.error else c.onSurface,
+            )
         }
-        // A bar only when the printer gave a number; colour from the printer, grey when it didn't say.
-        s.percent?.let { LinearProgressIndicator(progress = { it / 100f }, Modifier.fillMaxWidth(), color = s.colorHex?.let(::hexColor) ?: c.primary, trackColor = c.surfaceVariant) }
+        Text(s.name, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -59,7 +59,7 @@ fun rememberFilePicker(kind: PickKind, onError: (String) -> Unit, onPicked: (Lis
                 }
             }
             if (picked.size < files.size) {
-                currentOnError(if (picked.isEmpty()) "Couldn't read that file." else "${files.size - picked.size} of the files couldn't be read and were skipped.")
+                currentOnError(if (picked.isEmpty()) tr("Couldn't read that file.") else tr("%s of the files couldn't be read and were skipped.", files.size - picked.size))
             }
             currentOnPicked(picked)
         }
@@ -69,13 +69,13 @@ fun rememberFilePicker(kind: PickKind, onError: (String) -> Unit, onPicked: (Lis
         PickKind.Image -> rememberFilePickerLauncher(
             type = FileKitType.Image,
             mode = FileKitMode.Multiple(),
-            onError = { currentOnError("The photo picker couldn't open.") },
+            onError = { currentOnError(tr("The photo picker couldn't open.")) },
             onResult = { files -> readAll(files) },
         )
         PickKind.Document -> rememberFilePickerLauncher(
             type = FileKitType.File("pdf"),
             mode = FileKitMode.Single,
-            onError = { currentOnError("The file picker couldn't open.") },
+            onError = { currentOnError(tr("The file picker couldn't open.")) },
             onResult = { file -> readAll(listOfNotNull(file)) },
         )
     }
@@ -102,7 +102,7 @@ fun rememberFileSaver(onError: (String) -> Unit, onDone: (String?) -> Unit): (su
         dialogSettings = FileKitDialogSettings.createDefault(),
         onError = {
             pending.bytes = null
-            currentOnError("The save dialog couldn't open.")
+            currentOnError(tr("The save dialog couldn't open."))
         },
         onResult = { file ->
             val bytes = pending.bytes
@@ -118,7 +118,7 @@ fun rememberFileSaver(onError: (String) -> Unit, onDone: (String?) -> Unit): (su
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    currentOnError("Couldn't save the file there. Try another location.")
+                    currentOnError(tr("Couldn't save the file there. Try another location."))
                 }
             }
         },

@@ -1,41 +1,45 @@
 package com.fankrits.mateprint
 
-enum class PrinterPhase(val label: String) { Idle("Ready"), Busy("Printing"), Stopped("Needs attention"), Unknown("") }
+enum class PrinterPhase(private val en: String) { Idle(mark("Ready")), Busy(mark("Printing")), Stopped(mark("Needs attention")), Unknown(""); val label: String get() = tr(en) }
 
 /** One consumable. [percent] is null when the printer only says ok or low. [colorHex] like "#00FFFF", null when unknown. */
 data class Supply(val name: String, val kind: String, val colorHex: String?, val percent: Int?, val low: Boolean)
 
 data class PrinterStatus(val phase: PrinterPhase, val accepting: Boolean?, val problems: List<String>, val supplies: List<Supply>, val infoUri: String?)
 
-enum class JobPhase(val label: String, val active: Boolean) {
-    Pending("Waiting", true), Held("Held", true), Processing("Printing", true), Stopped("Stopped", true),
-    Canceled("Canceled", false), Aborted("Failed", false), Completed("Done", false),
+enum class JobPhase(private val en: String, val active: Boolean) {
+    Pending(mark("Waiting"), true), Held(mark("Held"), true), Processing(mark("Printing"), true), Stopped(mark("Stopped"), true),
+    Canceled(mark("Canceled"), false), Aborted(mark("Failed"), false), Completed(mark("Done"), false);
+
+    val label: String get() = tr(en)
 }
 
 data class QueueJob(val id: Int, val name: String, val owner: String?, val phase: JobPhase, val problems: List<String>, val pages: Int?)
 
 /** What can be asked of a printer or one of its jobs. [operation] is the keyword in operations-supported. */
-enum class Control(val operation: String, val label: String, val needsJob: Boolean) {
-    CancelJob("cancel-job", "Cancel", true), HoldJob("hold-job", "Hold", true), ReleaseJob("release-job", "Release", true),
-    Identify("identify-printer", "Find this printer", false), Pause("pause-printer", "Pause printer", false),
-    Resume("resume-printer", "Resume printer", false), PurgeJobs("purge-jobs", "Clear the queue", false),
+enum class Control(val operation: String, private val en: String, val needsJob: Boolean) {
+    CancelJob("cancel-job", mark("Cancel"), true), HoldJob("hold-job", mark("Hold"), true), ReleaseJob("release-job", mark("Release"), true),
+    Identify("identify-printer", mark("Find this printer"), false), Pause("pause-printer", mark("Pause printer"), false),
+    Resume("resume-printer", mark("Resume printer"), false), PurgeJobs("purge-jobs", mark("Clear the queue"), false);
+
+    val label: String get() = tr(en)
 }
 
 fun finishingLabel(code: Int): String = when (code) {
-    4 -> "Staple"
-    5 -> "Punch"
-    6 -> "Cover"
-    7 -> "Bind"
-    8 -> "Saddle stitch"
-    9 -> "Edge stitch"
-    10 -> "Fold"
-    11 -> "Trim"
-    12 -> "Bale"
-    13 -> "Booklet maker"
-    14 -> "Jog offset"
-    20 -> "Staple (top left)"
-    21 -> "Staple (bottom left)"
-    22 -> "Staple (top right)"
-    23 -> "Staple (bottom right)"
-    else -> "Option $code"
+    4 -> tr("Staple")
+    5 -> tr("Punch")
+    6 -> tr("Cover")
+    7 -> tr("Bind")
+    8 -> tr("Saddle stitch")
+    9 -> tr("Edge stitch")
+    10 -> tr("Fold")
+    11 -> tr("Trim")
+    12 -> tr("Bale")
+    13 -> tr("Booklet maker")
+    14 -> tr("Jog offset")
+    20 -> tr("Staple (top left)")
+    21 -> tr("Staple (bottom left)")
+    22 -> tr("Staple (top right)")
+    23 -> tr("Staple (bottom right)")
+    else -> tr("Option %s", code)
 }

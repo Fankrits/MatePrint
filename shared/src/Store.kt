@@ -12,6 +12,10 @@ class Saved(
     val printers: List<Printer> = emptyList(),
     val profiles: List<Profile>? = null,
     val config: PrintJobConfig? = null,
+    val themeMode: ThemeMode? = null,
+    val palette: Palette? = null,
+    /** A code from [Languages]; null follows the device. */
+    val language: String? = null,
 )
 
 /** Reads and writes [Saved] on this device. Both must be cheap and must never throw: damaged or old data reads as null. */
@@ -25,6 +29,7 @@ object Store {
         encodeDefaults = true
         ignoreUnknownKeys = true
         explicitNulls = false
+        coerceInputValues = true // a theme name from another version reads as "not chosen" instead of discarding everything saved
     }
 
     private val defaultSettings: Settings by lazy { Settings() }

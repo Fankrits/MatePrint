@@ -84,7 +84,7 @@ internal fun readStatus(resp: IppPacket): PrinterStatus {
 internal fun readJobs(resp: IppPacket): List<QueueJob> =
     resp.attributeGroups.filter { it.tag == Tag.jobAttributes }.mapNotNull { g ->
         val id = g.getValue(Types.jobId) ?: return@mapNotNull null
-        val name = g.getValue(Types.jobName)?.value?.takeIf { it.isNotBlank() } ?: "Job #$id"
+        val name = g.getValue(Types.jobName)?.value?.takeIf { it.isNotBlank() } ?: tr("Job #%s", id)
         val owner = g.getValue(Types.jobOriginatingUserName)?.value?.takeIf { it.isNotBlank() }
         val phase = when (g.getValue(Types.jobState)) {
             JobState.pending -> JobPhase.Pending

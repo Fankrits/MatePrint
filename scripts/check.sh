@@ -16,6 +16,7 @@ else
   exit 1
 fi
 
+./scripts/i18n.py
 ./kotlin test -p jvm
 ./kotlin build -p android
 ./kotlin package -m desktopApp -f executable-jar

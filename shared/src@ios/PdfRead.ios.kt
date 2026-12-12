@@ -92,14 +92,14 @@ actual fun openPdf(bytes: ByteArray): PdfFile {
     CFBridgingRelease(data) // the provider keeps its own hold on the bytes
     val doc = CGPDFDocumentCreateWithProvider(provider)
     CGDataProviderRelease(provider)
-    if (doc == null) throw IllegalArgumentException("That file isn't a readable PDF.")
+    if (doc == null) throw IllegalArgumentException(tr("That file isn't a readable PDF."))
     if (CGPDFDocumentIsEncrypted(doc) && !CGPDFDocumentIsUnlocked(doc) && !CGPDFDocumentUnlockWithPassword(doc, "")) {
         CGPDFDocumentRelease(doc)
-        throw IllegalArgumentException("This PDF is password protected.")
+        throw IllegalArgumentException(tr("This PDF is password protected."))
     }
     if (CGPDFDocumentGetNumberOfPages(doc) == 0uL) {
         CGPDFDocumentRelease(doc)
-        throw IllegalArgumentException("This PDF has no pages.")
+        throw IllegalArgumentException(tr("This PDF has no pages."))
     }
     return IosPdfFile(doc)
 }

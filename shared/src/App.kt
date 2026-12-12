@@ -1,6 +1,5 @@
 package com.fankrits.mateprint
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,15 +13,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -37,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fankrits.mateprint.resources.Res
 import com.fankrits.mateprint.resources.ic_add
 import com.fankrits.mateprint.resources.ic_arrow_back
+import com.fankrits.mateprint.resources.ic_settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -64,6 +61,10 @@ class PrintViewModel(
             _config = value
         }
 
+    var themeMode by mutableStateOf(ThemeMode.System)
+    var palette by mutableStateOf(Palette.Material)
+    var language by mutableStateOf<String?>(null)
+
     /** Transient release PIN for printers that support PIN printing; never saved, cleared after printing or switching printers. */
     var pin by mutableStateOf("")
 
@@ -84,6 +85,9 @@ class PrintViewModel(
         saved?.let {
             printers.addAll(0, it.printers)
             it.profiles?.let { p -> profiles.clear(); profiles.addAll(p) }
+            it.themeMode?.let { m -> themeMode = m }
+            it.palette?.let { c -> palette = c }
+            language = it.language?.takeIf { c -> Languages.any { l -> l.code == c } }
             it.config?.let { c -> config = c.copy(pageRange = "") } // no document is open yet; a range typed last time was for another one
         }
         // A printer that was removed (or a settings file from another version) must not leave nothing selected.
@@ -102,7 +106,7 @@ class PrintViewModel(
      * Throws a readable error, leaving the current document alone, if they can't be opened.
      */
     suspend fun open(files: List<Picked>, append: Boolean = false) {
-        check(!busy) { "Wait for the current job to finish." }
+        check(!busy) { tr("Wait for the current job to finish.") }
         busy = true
         try {
             val next = openDocument(files)
@@ -125,7 +129,7 @@ class PrintViewModel(
     fun deselectProfile() { config = PrintJobConfig(printerId = config.printerId, pageRange = config.pageRange) }
 
     /** What should survive closing the app: the printers you added (not the built-in ones), your profiles and the current settings. */
-    fun saved() = Saved(printers.filter { !it.builtIn }, profiles.toList(), config)
+    fun saved() = Saved(printers.filter { !it.builtIn }, profiles.toList(), config, themeMode, palette, language)
 
     /** Forgets a printer you added. Save as PDF stays; if it was selected, Save as PDF takes over. */
     fun removePrinter(p: Printer) {
@@ -136,8 +140,8 @@ class PrintViewModel(
 
     /** The document as a PDF, laid out with the current settings. Throws a readable error where PDFs can't be written. */
     suspend fun exportPdf(): ByteArray {
-        check(!busy) { "Wait for the current job to finish." }
-        val job = planJob(config, PdfCaps, checkNotNull(doc) { "Open a file first." }) // the same plan the preview shows while Save as PDF is selected
+        check(!busy) { tr("Wait for the current job to finish.") }
+        val job = planJob(config, PdfCaps, checkNotNull(doc) { tr("Open a file first.") }) // the same plan the preview shows while Save as PDF is selected
         busy = true
         try {
             return pdf(job)
@@ -147,7 +151,7 @@ class PrintViewModel(
     }
 
     private suspend fun pdf(job: Job): ByteArray =
-        withContext(Dispatchers.Default) { renderPdf(job, job.cfg.dpi) } ?: error("Saving PDFs isn't available on this platform yet.")
+        withContext(Dispatchers.Default) { renderPdf(job, job.cfg.dpi) } ?: error(tr("Saving PDFs isn't available on this platform yet."))
 
     /** Asks the printer again what it can do, so one added by an older version gets the newer settings. Keeps what it had, quietly, if it can't be reached. */
     suspend fun refresh(p: Printer) {
@@ -173,23 +177,23 @@ class PrintViewModel(
         val s = status(p) ?: return
         if (printer?.id != p.id) return
         warnings = buildList {
-            s.problems.forEach { add("The printer says $it.") }
-            if (s.accepting == false) add("It isn't accepting jobs.")
-            s.supplies.filter { it.percent == 0 }.forEach { add("A supply is empty: ${it.name}.") }
+            s.problems.forEach { add(tr("The printer says %s.", it)) }
+            if (s.accepting == false) add(tr("It isn't accepting jobs."))
+            s.supplies.filter { it.percent == 0 }.forEach { add(tr("A supply is empty: %s.", it.name)) }
         }
     }
 
 
     /** Current print queue for [p]. Failure holds a readable error when the printer can't be reached. */
     suspend fun jobs(p: Printer): Result<List<QueueJob>> = runCatching {
-        check(!p.builtIn && p.protocol != Protocol.System) { "${p.name} doesn't have a print queue." }
-        checkNotNull(link) { "This platform can't read print queues." }.jobs(p)
+        check(!p.builtIn && p.protocol != Protocol.System) { tr("%s doesn't have a print queue.", p.title) }
+        checkNotNull(link) { tr("This platform can't read print queues.") }.jobs(p)
     }
 
     /** Sends a queue or printer [action] to [p], returning a sentence to show the user. */
     suspend fun control(p: Printer, a: Control, id: Int? = null): String = runCatching {
-        checkNotNull(link) { "This platform can't control printers." }.control(p, a, id)
-    }.getOrElse { it.message ?: "${a.label} failed." }
+        checkNotNull(link) { tr("This platform can't control printers.") }.control(p, a, id)
+    }.getOrElse { it.message ?: tr("%s failed.", a.label) }
 
     /** Whether this platform can talk to printers by address: where it can't, the + on the Printers screen has nothing to offer. */
     val canAddPrinters get() = link != null
@@ -203,7 +207,7 @@ class PrintViewModel(
 
     /** Asks the printer at [address] what it is and what it can do, then adds and selects it. */
     suspend fun addPrinter(address: String): Printer {
-        val l = checkNotNull(link) { "Adding printers isn't available on this platform yet." }
+        val l = checkNotNull(link) { tr("Adding printers isn't available on this platform yet.") }
         val a = address.trim()
         busy = true
         try {
@@ -220,17 +224,17 @@ class PrintViewModel(
 
     /** Sends the current job to the selected printer. Returns what to tell the user; throws a readable error. */
     suspend fun print(): String {
-        val p = checkNotNull(printer) { "Pick a printer first." }
-        val d = checkNotNull(doc) { "Open a file first." }
-        check(!busy) { "Wait for the current job to finish." }
+        val p = checkNotNull(printer) { tr("Pick a printer first.") }
+        val d = checkNotNull(doc) { tr("Open a file first.") }
+        check(!busy) { tr("Wait for the current job to finish.") }
         busy = true
         val pinToUse = pin.takeIf { it.isNotEmpty() }
         try {
             if (p.protocol == Protocol.System) {
                 val job = planJob(config, p.caps, d)
-                return checkNotNull(system) { "This device has no print dialog to open." }.print(job, pdf(job))
+                return checkNotNull(system) { tr("This device has no print dialog to open.") }.print(job, pdf(job))
             }
-            return checkNotNull(link) { "Printing isn't available on this platform yet." }.print(p, d, config, pinToUse)
+            return checkNotNull(link) { tr("Printing isn't available on this platform yet.") }.print(p, d, config, pinToUse)
         } finally {
             pin = ""
             busy = false
@@ -249,10 +253,13 @@ class PrintViewModel(
     fun back() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
 }
 
-enum class Dest(val title: String) {
-    Home("MatePrint"),
-    Preview("Print preview"),
-    Printers("Printers"),
+enum class Dest(private val en: String) {
+    Home(mark("MatePrint")),
+    Preview(mark("Print preview")),
+    Printers(mark("Printers")),
+    Settings(mark("Settings"));
+
+    val title: String get() = tr(en)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
@@ -260,8 +267,10 @@ enum class Dest(val title: String) {
 @Preview
 @DevelopmentEntryPoint
 fun App() {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-        val vm = viewModel { PrintViewModel() }
+    val vm = viewModel { PrintViewModel() }
+    val code = resolveLanguage(vm.language, deviceLanguage())
+    LaunchedEffect(code) { I18n.table = loadTranslations(code) }
+    MateTheme(vm.themeMode, vm.palette) {
         val dest = vm.dest
         fun go(d: Dest) = vm.go(d)
         var inspected by remember { mutableStateOf<Printer?>(null) }
@@ -282,10 +291,10 @@ fun App() {
                     .onSuccess {
                         go(Dest.Preview)
                         val d = checkNotNull(vm.doc)
-                        val pages = "${d.count} ${if (d.count == 1) "page" else "pages"}"
-                        say(if (appending) "Added ${d.count - before} · $pages in total" else "Opened ${d.name} · $pages")
+                        val pages = pagesText(d.count)
+                        say(if (appending) tr("Added %s · %s in total", d.count - before, pages) else tr("Opened %s · %s", d.name, pages))
                     }
-                    .onFailure { say(it.message ?: "Couldn't open that file.") }
+                    .onFailure { say(it.message ?: tr("Couldn't open that file.")) }
             }
         }
         LaunchedEffect(incoming) {
@@ -300,12 +309,12 @@ fun App() {
                 Source.Documents -> pickDocuments()
             }
         }
-        val saveFile = rememberFileSaver(::say) { name -> if (name != null) say("Saved $name") }
+        val saveFile = rememberFileSaver(::say) { name -> if (name != null) say(tr("Saved %s", name)) }
         fun exportPdf() {
             scope.launch {
                 runCatching { vm.exportPdf() }
                     .onSuccess { saveFile(fileSafe(vm.doc?.name.orEmpty()) + ".pdf", it) }
-                    .onFailure { say(it.message ?: "Couldn't create the PDF.") }
+                    .onFailure { say(it.message ?: tr("Couldn't create the PDF.")) }
             }
         }
 
@@ -329,14 +338,15 @@ fun App() {
                     TopAppBar(
                         title = { Text(dest.title) },
                         navigationIcon = {
-                            if (dest != Dest.Home) IconButton({ vm.back() }) { MIcon(Res.drawable.ic_arrow_back, "Back") }
+                            if (dest != Dest.Home) IconButton({ vm.back() }) { MIcon(Res.drawable.ic_arrow_back, tr("Back")) }
                         },
                         actions = {
                             when {
-                                dest == Dest.Printers && vm.canAddPrinters -> IconButton({ adding = true }) { MIcon(Res.drawable.ic_add, "Add printer") }
+                                dest == Dest.Home -> IconButton({ go(Dest.Settings) }) { MIcon(Res.drawable.ic_settings, tr("Settings")) }
+                                dest == Dest.Printers && vm.canAddPrinters -> IconButton({ adding = true }) { MIcon(Res.drawable.ic_add, tr("Add printer")) }
                                 dest == Dest.Preview -> Box {
                                     var menu by remember { mutableStateOf(false) }
-                                    IconButton({ menu = true }) { MIcon(Res.drawable.ic_add, "Add more files") }
+                                    IconButton({ menu = true }) { MIcon(Res.drawable.ic_add, tr("Add more files")) }
                                     DropdownMenu(menu, { menu = false }) {
                                         Source.entries.forEach { s -> DropdownMenuItem({ Text(s.title) }, { menu = false; pick(s, append = true) }) }
                                     }
@@ -355,7 +365,7 @@ fun App() {
                             else printJob = scope.launch {
                                 try {
                                     say(runCatching { vm.print() }.getOrElse {
-                                        if (it is kotlinx.coroutines.CancellationException) "Canceled" else it.message ?: "Printing failed."
+                                        if (it is kotlinx.coroutines.CancellationException) tr("Canceled") else it.message ?: tr("Printing failed.")
                                     })
                                 } finally {
                                     printJob = null
@@ -363,6 +373,7 @@ fun App() {
                             }
                         }
                         Dest.Printers -> PrintersScreen(vm) { inspected = it }
+                        Dest.Settings -> AppSettingsScreen(vm)
                     }
                     // Keep messages clear of the settings sheet on Preview.
                     val snackbarLift = if (dest == Dest.Preview && !wide) SheetPeek + 8.dp else 0.dp
@@ -371,11 +382,11 @@ fun App() {
             }
         }
         inspected?.let { p ->
-            InspectorSheet(p, vm, onRemove = { vm.removePrinter(p); inspected = null; say("Removed ${p.name}") }) { inspected = null }
+            InspectorSheet(p, vm, onRemove = { vm.removePrinter(p); inspected = null; say(tr("Removed %s", p.title)) }) { inspected = null }
         }
         if (adding) AddPrinterDialog(vm) { added ->
             adding = false
-            added?.let { say("Added ${it.name}") }
+            added?.let { say(tr("Added %s", it.title)) }
         }
     }
 }

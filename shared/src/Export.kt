@@ -12,10 +12,10 @@ val PdfCaps = PrinterCapabilities(
 val SystemCaps = PdfCaps.copy(file = false, dialog = true)
 
 /** Listed wherever the platform has a dialog (see [platformSystemPrint]): the way to any printer the device itself knows. */
-val SystemPrinter = Printer("system", "System print dialog", Transport.File, "Choose the printer in your device's print dialog", Protocol.System, SystemCaps)
+val SystemPrinter = Printer("system", mark("System print dialog"), Transport.File, mark("Choose the printer in your device's print dialog"), Protocol.System, SystemCaps)
 
 /** "Save as PDF" is a printer like any other (pick it, set it up, watch the preview) whose button says Export. Always listed, never stored. */
-val PdfPrinter = Printer("pdf", "Save as PDF", Transport.File, "Saves a PDF file", Protocol.Pdf, PdfCaps)
+val PdfPrinter = Printer("pdf", mark("Save as PDF"), Transport.File, mark("Saves a PDF file"), Protocol.Pdf, PdfCaps)
 
 /** [job] as a PDF, one page per sheet, or null where PDFs can't be written. Blocks while the pages render: call it off the main thread. */
 fun renderPdf(job: Job, dpi: Int): ByteArray? =

@@ -3,11 +3,13 @@ package com.fankrits.mateprint
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class Transport(val label: String) { Wifi("Wi-Fi / LAN"), Usb("USB OTG"), Bluetooth("Bluetooth"), File("This device") }
+enum class Transport(private val en: String) { Wifi(mark("Wi-Fi / LAN")), Usb(mark("USB OTG")), Bluetooth(mark("Bluetooth")), File(mark("This device")); val label: String get() = tr(en) }
 
 @Serializable
-enum class Protocol(val label: String) {
-    Ipp("IPP / PWG-Raster"), JetDirect("JetDirect raw"), EscPos("ESC/POS"), Tspl("TSPL"), Pdf("PDF file"), System("System print dialog")
+enum class Protocol(private val en: String) {
+    Ipp(mark("IPP / PWG-Raster")), JetDirect(mark("JetDirect raw")), EscPos(mark("ESC/POS")), Tspl(mark("TSPL")), Pdf(mark("PDF file")), System(mark("System print dialog"));
+
+    val label: String get() = tr(en)
 }
 
 @Serializable
@@ -39,7 +41,7 @@ data class SizeRange(val minW: Float, val minH: Float, val maxW: Float, val maxH
 
 /** IPP print-quality, as the printer lists it. Not choosing one leaves the printer's own default. */
 @Serializable
-enum class Quality(val label: String, val ipp: Int) { Draft("Draft", 3), Normal("Normal", 4), High("High", 5) }
+enum class Quality(private val en: String, val ipp: Int) { Draft(mark("Draft"), 3), Normal(mark("Normal"), 4), High(mark("High"), 5); val label: String get() = tr(en) }
 
 /** What the printer itself does. Anything not listed here is an app-side transform or a fallback. */
 @Serializable
@@ -117,14 +119,18 @@ data class Printer(
 
     /** Save as PDF and the system print dialog are always listed, never stored, never removed. */
     val builtIn get() = protocol == Protocol.Pdf || protocol == Protocol.System
+
+    /** Name and address as shown: the built-in destinations are translated, a printer you added is shown as it is. */
+    val title: String get() = if (builtIn) tr(name) else name
+    val subtitle: String get() = if (builtIn) tr(address) else address
 }
 
 @Serializable
-enum class Orientation(val label: String) { Auto("Auto"), Portrait("Portrait"), Landscape("Landscape") }
+enum class Orientation(private val en: String) { Auto(mark("Auto")), Portrait(mark("Portrait")), Landscape(mark("Landscape")); val label: String get() = tr(en) }
 @Serializable
-enum class MarginMode(val label: String) { Default("Default"), None("None"), Custom("Custom") }
+enum class MarginMode(private val en: String) { Default(mark("Default")), None(mark("None")), Custom(mark("Custom")); val label: String get() = tr(en) }
 @Serializable
-enum class Scaling(val label: String) { Fit("Fit"), Fill("Fill"), Actual("100%") }
+enum class Scaling(private val en: String) { Fit(mark("Fit")), Fill(mark("Fill")), Actual(mark("100%")); val label: String get() = tr(en) }
 
 /** Printed size of the image on the sheet. Auto and FullPage have no fixed size; the rest are photo / ID sizes. */
 @Serializable
@@ -133,8 +139,8 @@ data class ImageSize(val name: String, val widthMm: Float = 0f, val heightMm: Fl
 }
 
 object ImageSizes {
-    val Auto = ImageSize("Automatic")
-    val FullPage = ImageSize("Full page") // edge to edge, so it needs a borderless printer
+    val Auto = ImageSize(mark("Automatic"))
+    val FullPage = ImageSize(mark("Full page")) // edge to edge, so it needs a borderless printer
     val all = listOf(
         Auto, FullPage,
         ImageSize("20×30 cm", 200f, 300f), ImageSize("20×25 cm", 200f, 250f), ImageSize("15×20 cm", 150f, 200f),
@@ -146,16 +152,20 @@ object ImageSizes {
 
 /** Where the image sits in its cell when it doesn't fill it. x / y: 0 = left / top, 1 = right / bottom. */
 @Serializable
-enum class Position(val label: String, val x: Float, val y: Float) {
-    TopLeft("Top left", 0f, 0f), Top("Top", .5f, 0f), TopRight("Top right", 1f, 0f),
-    Left("Left", 0f, .5f), Center("Center", .5f, .5f), Right("Right", 1f, .5f),
-    BottomLeft("Bottom left", 0f, 1f), Bottom("Bottom", .5f, 1f), BottomRight("Bottom right", 1f, 1f),
+enum class Position(private val en: String, val x: Float, val y: Float) {
+    TopLeft(mark("Top left"), 0f, 0f), Top(mark("Top"), .5f, 0f), TopRight(mark("Top right"), 1f, 0f),
+    Left(mark("Left"), 0f, .5f), Center(mark("Center"), .5f, .5f), Right(mark("Right"), 1f, .5f),
+    BottomLeft(mark("Bottom left"), 0f, 1f), Bottom(mark("Bottom"), .5f, 1f), BottomRight(mark("Bottom right"), 1f, 1f);
+
+    val label: String get() = tr(en)
 }
 
 /** Grayscale = no halftoning (page printers do their own). The rest produce 1-bit output. */
 @Serializable
-enum class Dither(val label: String) {
-    Grayscale("Grayscale"), Threshold("Threshold"), FloydSteinberg("Floyd–Steinberg"), Atkinson("Atkinson")
+enum class Dither(private val en: String) {
+    Grayscale(mark("Grayscale")), Threshold(mark("Threshold")), FloydSteinberg(mark("Floyd–Steinberg")), Atkinson(mark("Atkinson"));
+
+    val label: String get() = tr(en)
 }
 
 /** The most images the settings let you put on one sheet: past this they would be too small to see anyway. */

@@ -28,8 +28,8 @@ actual fun platformSystemPrint(): SystemPrint? = SystemPrint { job, pdf ->
             val done = { _: UIPrintInteractionController?, completed: Boolean, error: platform.Foundation.NSError? ->
                 when {
                     error != null -> cont.resumeWithException(IllegalStateException(error.localizedDescription))
-                    completed -> cont.resume("Sent to the printer")
-                    else -> cont.resume("Cancelled")
+                    completed -> cont.resume(tr("Sent to the printer"))
+                    else -> cont.resume(tr("Cancelled"))
                 }
             }
             // iPad needs something to anchor to; iPhone ignores it.
