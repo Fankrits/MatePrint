@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -199,9 +200,8 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
         Heading(tr("Quality"))
         if (caps != null && caps.qualities.isNotEmpty()) ChipChoice(tr("Print quality"), listOf(null) + caps.qualities, cfg.quality, { it?.label ?: tr("Printer default") }) { edit { copy(quality = it) } }
         ChipChoice(tr("Resolution"), caps?.dpi ?: listOf(203, 300, 600, 1200), eff.dpi, { "$it dpi" }) { edit { copy(dpi = it) } }
-        if (!eff.color) ChipChoice(tr("Dithering"), Dither.entries.filter { caps?.thermal != true || it != Dither.Grayscale }, cfg.dither, { it.label }) { edit { copy(dither = it) } }
-        LabeledSlider(tr("Contrast"), cfg.contrast.toFloat(), -100f..100f, "${cfg.contrast}") { edit { copy(contrast = it.roundToInt()) } }
-        LabeledSlider(tr("Brightness"), cfg.brightness.toFloat(), -100f..100f, "${cfg.brightness}") { edit { copy(brightness = it.roundToInt()) } }
+        LabeledSlider(tr("Contrast"), cfg.contrast.toFloat(), -100f..100f, "${cfg.contrast}", default = PrintJobConfig().contrast.toFloat()) { edit { copy(contrast = it.roundToInt()) } }
+        LabeledSlider(tr("Brightness"), cfg.brightness.toFloat(), -100f..100f, "${cfg.brightness}", default = PrintJobConfig().brightness.toFloat()) { edit { copy(brightness = it.roundToInt()) } }
 
         if (caps?.thermal == true) {
             Heading(tr("Thermal"))
@@ -300,10 +300,12 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 @Composable
-private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, text: String, steps: Int = 0, onChange: (Float) -> Unit) {
+private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, text: String, steps: Int = 0, default: Float? = null, onChange: (Float) -> Unit) {
     Column {
-        Row {
+        // The row keeps one height with or without Reset, so the slider below doesn't jump when it appears.
+        Row(Modifier.heightIn(min = if (default != null) 40.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            if (default != null && value != default) TextButton({ onChange(default) }) { Text(tr("Reset")) }
             Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val state = remember(range, steps) { SliderState(value, steps, range) }
