@@ -21,6 +21,10 @@ Material 3, built with the [Kotlin Toolchain](https://kotlin-toolchain.org/lates
   do. The job is sent as PWG-Raster (or as a PDF to a printer that only takes PDF), and the app then watches it for about
   20 seconds and says so if the printer drops it (out of paper, a jam, data it couldn't read). A printer you added can be
   removed from its Details sheet.
+- **Printer status and control** (IPP): the Details sheet shows the printer's live state, its notes and its ink or toner
+  levels as rings, and the preview warns before you print to a printer that reports a problem. Where the printer lists
+  them it also offers the print queue (see and cancel jobs), find / pause / resume, clear queue, hold and release a job,
+  PIN printing (the PIN is never saved) and finishing such as staple, punch and fold.
 - **System print dialog** is listed as a printer wherever the device has one: the operating system's own dialog on
   Android and the desktop, AirPrint on iOS. It reaches every printer the device itself knows (USB, vendor drivers,
   AirPrint) and asks for copies and sides itself.
@@ -33,8 +37,9 @@ Material 3, built with the [Kotlin Toolchain](https://kotlin-toolchain.org/lates
 
 ## Download
 
-A release built by the [release workflow](docs/releasing.md) has, on the
-[Releases page](https://github.com/Fankrits/mateprint/releases):
+Downloads are on the [Releases page](https://github.com/Fankrits/mateprint/releases). Every release has the APK and the
+macOS dmg; the Windows exe and Linux deb come only from the [release workflow](docs/releasing.md), which is blocked at
+the moment by the GitHub account's spending limit, so recent releases don't have them.
 
 | File | For |
 | --- | --- |
@@ -58,12 +63,15 @@ Xcode.
 - Discovery finds IPv4 `_ipp._tcp` printers only; others are added by address. No USB or Bluetooth.
 - A job is watched for about 20 seconds after sending, and not after that: a job that fails later shows only on the
   printer.
-- Plain text and the system share sheet as sources. Web pages: save the page as a PDF and open that.
+- A file over 100 MB is refused, as is a photo over 64 megapixels on the desktop; a PDF's pages are rendered at no more
+  than about 16 megapixels each.
+- Plain text is not a source, and the share sheet passes on only photos and PDFs. Web pages: save the page as a PDF and open that.
 - Automatic orientation picks one orientation for the whole job (whichever suits most of its pages); a document that mixes
   portrait and landscape pages prints some of them smaller. Choose Portrait or Landscape yourself to control that.
 - iOS opens photos and PDFs, writes PDFs and prints through the system print dialog (AirPrint). It has no IPP client of
-  its own, and every sheet in a PDF it writes is a JPEG. The Kotlin/Native compiler compiles that code, but it has never
-  been run: that needs Xcode, which wasn't installed where it was written. `scripts/check.sh` says which checks ran.
+  its own, and every sheet in a PDF it writes is a JPEG. Its shared tests pass on the iOS simulator, and the app builds,
+  launches and shows its home screen there, but its screens have not been tapped through and it has never run on a
+  device.
 - The only printers it has been tried against are stand-ins that speak real IPP over real HTTP (the tests and a local
   fake). **No physical printer has been tried.**
 - The 15 translations besides English were machine-written and **have not been reviewed by native speakers**. The
@@ -78,9 +86,13 @@ toolchain on first use.
 ./kotlin run -m desktopApp          # desktop app (add --compose-hot-reload while editing the UI)
 ./kotlin run -m androidApp          # Android app, on a connected device or emulator
 ./kotlin test -m shared -p jvm      # the tests
-scripts/check.sh                    # every platform: iOS compiles, the tests pass, Android builds, the desktop jar packages
+scripts/check.sh                    # every platform: the iOS tests (needs Xcode), the JVM tests, the Android build, the desktop jar
 ./kotlin build -m androidApp -p android -v release   # release APK (needs a signing key, see below)
 ```
+
+`scripts/check.sh` runs the iOS tests only when Xcode is the active developer directory (`xcode-select -p`); otherwise it
+says that iOS was only compiled. To use Xcode for one run without switching:
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/check.sh`.
 
 The desktop jar (`./kotlin package -m desktopApp -f executable-jar`) runs on Java 17 or newer. `scripts/package-desktop.sh
 <version> <dir>` wraps it into the installer for the OS it runs on (dmg, exe or deb); CI and releases are described in
@@ -88,8 +100,8 @@ The desktop jar (`./kotlin package -m desktopApp -f executable-jar`) runs on Jav
 
 ### Privacy
 
-MatePrint has no accounts, analytics or advertising, and sends nothing anywhere except to a printer you added. Files you
-open are read on the device. Printers, profiles and settings are stored on the device only, and Android backup is switched
+MatePrint has no accounts, analytics or advertising, and sends nothing anywhere except to a printer you add. Searching for
+printers sends a multicast DNS query on your local network. Files you open are read on the device. Printers, profiles and settings are stored on the device only, and Android backup is switched
 off for them.
 
 ### Third-party licenses
