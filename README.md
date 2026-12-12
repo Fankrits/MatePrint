@@ -10,7 +10,7 @@ Material 3, built with the [Kotlin Toolchain](https://kotlin-toolchain.org/lates
   sent to the app: Open with and Share on Android, Open in on iOS, and on the desktop a drop onto the window, a file
   named on the command line, or Open with on macOS.
 - **Preview** every sheet as it will print, and change the settings underneath it: paper size, orientation, margins,
-  Fit / Fill / 100%, fixed photo and ID sizes, position, copies, duplex, color or black and white (with dithering),
+  Fit / Fill / 100%, fixed photo and ID sizes, position, copies, duplex, color or black and white,
   contrast, brightness, resolution and a page range.
 - **Many pages per sheet**: a draggable bar for 1 to 16, or **Custom** for any number up to 99, laid out in
   whichever grid makes them largest, with adjustable **spacing** between them.
@@ -27,6 +27,8 @@ Material 3, built with the [Kotlin Toolchain](https://kotlin-toolchain.org/lates
 - **Save as PDF** is a printer like any other: it is first in the list, you pick it, set up the pages with the same
   settings and live preview (everything except duplex and copies), and the button says **Export** instead of Print. Large
   photo pages are stored as JPEG so the file stays small; text pages stay lossless.
+- **Settings** (the gear on Home): light, dark or system mode, color themes, and the language: the app follows the
+  device's language and offers 16, English included.
 - Added printers, saved profiles and your last settings are remembered on the device.
 
 ## Download
@@ -64,7 +66,8 @@ Xcode.
   been run: that needs Xcode, which wasn't installed where it was written. `scripts/check.sh` says which checks ran.
 - The only printers it has been tried against are stand-ins that speak real IPP over real HTTP (the tests and a local
   fake). **No physical printer has been tried.**
-- Text is English only.
+- The 15 translations besides English were machine-written and **have not been reviewed by native speakers**. The
+  Android launcher name and the iOS document-type label are not translated.
 
 ## Run, build, test
 
@@ -88,6 +91,11 @@ The desktop jar (`./kotlin package -m desktopApp -f executable-jar`) runs on Jav
 MatePrint has no accounts, analytics or advertising, and sends nothing anywhere except to a printer you added. Files you
 open are read on the device. Printers, profiles and settings are stored on the device only, and Android backup is switched
 off for them.
+
+### Third-party licenses
+
+The libraries MatePrint ships with, their licenses and where to find the full texts are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### Android signing
 

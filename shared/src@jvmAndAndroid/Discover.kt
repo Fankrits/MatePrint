@@ -12,12 +12,6 @@ import javax.jmdns.JmDNS
 /** Android has to hold a multicast lock to hear mDNS replies; MainActivity swaps this for the real one. */
 var multicastLock: () -> AutoCloseable = { AutoCloseable {} }
 
-/** The shortest address [ippUri] turns back into the printer's URI: "192.168.1.20", "192.168.1.20:8631" or "host/ipp/lp". */
-internal fun ippAddress(host: String, port: Int, path: String): String {
-    val rp = path.trim('/')
-    return host + (if (port != 631) ":$port" else "") + (if (rp.isNotEmpty() && rp != "ipp/print") "/$rp" else "")
-}
-
 /** Asks every Wi-Fi / Ethernet interface for `_ipp._tcp` services. ponytail: IPv4 only, 3 s listen; add IPv6 / `_ipps` if a printer shows up missing. */
 internal suspend fun discoverIpp(): List<Found> = withContext(Dispatchers.IO) {
     val ips = runCatching {
@@ -31,11 +25,15 @@ internal suspend fun discoverIpp(): List<Found> = withContext(Dispatchers.IO) {
             ips.map { ip ->
                 async {
                     runCatching {
-                        JmDNS.create(ip).use { dns ->
+                        val dns = JmDNS.create(ip)
+                        try {
                             dns.list("_ipp._tcp.local.", 3_000).mapNotNull { s ->
                                 val host = s.inet4Addresses.firstOrNull()?.hostAddress ?: return@mapNotNull null
                                 Found(s.name, ippAddress(host, s.port, s.getPropertyString("rp") ?: ""))
                             }
+                        } finally {
+                            // JmDNS.close() can take seconds (it says goodbye on the network); the answers are already in hand.
+                            Thread({ runCatching { dns.close() } }, "jmdns-close").apply { isDaemon = true }.start()
                         }
                     }.getOrDefault(emptyList())
                 }

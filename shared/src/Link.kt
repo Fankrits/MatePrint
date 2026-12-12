@@ -11,6 +11,9 @@ interface PrinterLink {
     /** Asks the printer at [address] who it is and what it can do. Throws with a readable message if it can't be reached. */
     suspend fun probe(address: String): Probe
 
+    /** The one text every spelling of [address] ("192.168.1.20", "ipp://192.168.1.20:631/ipp/print") turns into, so a printer isn't added twice. Throws with a readable message for an address that can't be one. */
+    fun canonical(address: String): String = address.trim()
+
     /** Looks for printers on the connected Wi-Fi / LAN (mDNS) for a few seconds. Never throws; finding nothing is an empty list. */
     suspend fun discover(): List<Found>
 

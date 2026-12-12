@@ -23,7 +23,7 @@ internal val statusAttributes: List<AttributeType<*>> = listOf(
 private val colorNames = mapOf("black" to "#000000", "cyan" to "#00FFFF", "magenta" to "#FF00FF", "yellow" to "#FFFF00")
 
 private fun hex(c: String?): String? = c?.trim()?.lowercase()?.let { v ->
-    if (v.startsWith("#") && v.length >= 7) v.take(7).uppercase() else colorNames[v]
+    if (v.startsWith("#") && v.length >= 7 && v.substring(1, 7).all { it in '0'..'9' || it in 'a'..'f' }) v.take(7).uppercase() else colorNames[v]
 }
 
 /** marker-levels: 0 to 100 is a percentage; -1 and -2 mean unknown; -3 means some is left. */
@@ -52,7 +52,7 @@ internal fun readSupplies(resp: IppPacket): List<Supply> {
     return resp.getValues(g, Types.printerSupply).mapIndexed { i, kv ->
         val level = kv["level"]?.toIntOrNull()
         val max = kv["maxcapacity"]?.toIntOrNull()
-        val pct = if (level != null && level >= 0 && max != null && max > 0) (level * 100 / max).coerceIn(0, 100) else null
+        val pct = if (level != null && level >= 0 && max != null && max > 0) (level.toLong() * 100 / max).toInt().coerceIn(0, 100) else null
         val kind = kv["type"].orEmpty()
         Supply(
             name = described.getOrNull(i)?.value ?: kv["colorantname"]?.replaceFirstChar { it.uppercase() }?.plus(" $kind") ?: kind,

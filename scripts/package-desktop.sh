@@ -33,26 +33,43 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/in" "$work/out"
 cp "$jar" "$work/in/"
 
-# Each OS wants its own icon format; the source is the Android launcher icon (desktopApp/resources/icon.png).
+# Each OS wants its own icon format: icon-macos.png (1024 px with rounded tile) for .icns, pre-rendered PNGs for .ico, icon.png (512 px) for Linux.
 png=desktopApp/resources/icon.png
 case "$os" in
   macos)
-    # icns wants an iconset of exact sizes (name:pixels); the 192 px source is scaled to each.
+    # icns wants an iconset covering 16..1024 px from the 1024 px macOS tile artwork.
     mkdir "$work/icon.iconset"
-    for entry in icon_16x16:16 icon_16x16@2x:32 icon_32x32:32 icon_32x32@2x:64 icon_128x128:128 icon_128x128@2x:256 icon_256x256:256; do
-      sips -z "${entry#*:}" "${entry#*:}" "$png" --out "$work/icon.iconset/${entry%:*}.png" > /dev/null
+    for entry in \
+      icon_16x16:16 icon_16x16@2x:32 \
+      icon_32x32:32 icon_32x32@2x:64 \
+      icon_128x128:128 icon_128x128@2x:256 \
+      icon_256x256:256 icon_256x256@2x:512 \
+      icon_512x512:512 icon_512x512@2x:1024; do
+      sips -z "${entry#*:}" "${entry#*:}" desktopApp/resources/icon-macos.png --out "$work/icon.iconset/${entry%:*}.png" > /dev/null
     done
     iconutil -c icns "$work/icon.iconset" -o "$work/icon.icns"
     icon="$work/icon.icns" ;;
   windows)
-    # An .ico can hold a PNG as is: 6 bytes header + 16 bytes entry + the PNG.
+    # Build a multi-size .ico (16..256 px) from pre-rendered PNGs; width/height byte 0 means 256.
     py=$(command -v python3 || command -v python)
-    "$py" - "$png" "$work/icon.ico" <<'PY'
+    "$py" - "$work/icon.ico" \
+      desktopApp/resources/icons/icon-16.png \
+      desktopApp/resources/icons/icon-24.png \
+      desktopApp/resources/icons/icon-32.png \
+      desktopApp/resources/icons/icon-48.png \
+      desktopApp/resources/icons/icon-64.png \
+      desktopApp/resources/icons/icon-128.png \
+      desktopApp/resources/icons/icon-256.png <<'PY'
 import struct, sys
-png = open(sys.argv[1], 'rb').read()
-w, h = struct.unpack('>II', png[16:24])
-entry = struct.pack('<BBBBHHII', w % 256, h % 256, 0, 0, 1, 32, len(png), 22)
-open(sys.argv[2], 'wb').write(struct.pack('<HHH', 0, 1, 1) + entry + png)
+out_path, paths = sys.argv[1], sys.argv[2:]
+blobs = [open(p, 'rb').read() for p in paths]
+offset = 6 + 16 * len(blobs)
+entries = []
+for data in blobs:
+    w, h = struct.unpack('>II', data[16:24])
+    entries.append(struct.pack('<BBBBHHII', w % 256, h % 256, 0, 0, 1, 32, len(data), offset))
+    offset += len(data)
+open(out_path, 'wb').write(struct.pack('<HHH', 0, 1, len(blobs)) + b''.join(entries) + b''.join(blobs))
 PY
     icon="$work/icon.ico" ;;
   linux) icon="$png" ;;
@@ -63,7 +80,8 @@ args=(
   --description "Print photos and PDFs, several pages to a sheet"
   --input "$work/in" --main-jar desktopApp-jvm-executable.jar --dest "$work/out" --icon "$icon"
   # The jar is a Spring-style fat jar, so jpackage cannot see which JDK modules the libraries inside need.
-  --add-modules "java.desktop,java.logging,java.management,java.naming,java.net.http,java.sql,java.xml,jdk.unsupported,jdk.crypto.ec"
+  # jdk.net and jdk.security.auth are what dbus-java (the Linux file dialog) loads; found with jdeps on the nested jars.
+  --add-modules "java.desktop,java.logging,java.management,java.naming,java.net.http,java.sql,java.xml,jdk.unsupported,jdk.crypto.ec,jdk.net,jdk.security.auth"
   --java-options --enable-native-access=ALL-UNNAMED
 )
 case "$os" in

@@ -37,6 +37,8 @@ fun decodeImage(bytes: ByteArray): PageImage {
     if (bytes.isEmpty()) throw IllegalArgumentException(BAD_IMAGE_MESSAGE)
     val d = try {
         decodeShrunk(bytes, MAX_IMAGE_SIDE)
+    } catch (e: IllegalArgumentException) {
+        throw e // already says what is wrong
     } catch (e: Exception) {
         throw IllegalArgumentException(BAD_IMAGE_MESSAGE, e)
     } ?: throw IllegalArgumentException(BAD_IMAGE_MESSAGE)

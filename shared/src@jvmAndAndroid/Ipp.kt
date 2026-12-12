@@ -26,11 +26,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.FilterInputStream
 import java.io.FilterOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.resume
@@ -40,20 +44,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** "192.168.1.20", "host:631" or a full "ipp://host:631/ipp/print" all become the same kind of URI. */
-fun ippUri(address: String): URI {
-    val a = address.trim().removePrefix("ipp://").removePrefix("http://")
-    val hostPort = a.substringBefore('/')
-    val path = a.substringAfter('/', "ipp/print")
-    return URI("ipp://${hostPort.substringBefore(':')}:${hostPort.substringAfter(':', "631")}/$path")
-}
+private val sizeInName = Regex("""_(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(mm|in)$""")
 
 /** "iso_a4_210x297mm" -> 210 x 297 mm. Null for names without a size (and for "custom_min_..." ranges). */
 internal fun pwgSizeMm(name: String): Pair<Float, Float>? {
     if (name.startsWith("custom_")) return null
-    val m = Regex("""_(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(mm|in)$""").find(name) ?: return null
+    val m = sizeInName.find(name) ?: return null
     val k = if (m.groupValues[3] == "in") 25.4f else 1f
-    return m.groupValues[1].toFloat() * k to m.groupValues[2].toFloat() * k
+    val w = m.groupValues[1].toFloat() * k
+    val h = m.groupValues[2].toFloat() * k
+    return if (w.isFinite() && h.isFinite() && w > 0f && h > 0f) w to h else null // a name like x_999…9x10mm must not become a paper size
 }
 
 /** "iso_a4_210x297mm" -> "A4", "na_index-4x6_4x6in" -> "Index 4x6", "jis_b5_182x257mm" -> "B5 (JIS)". */
@@ -64,10 +64,13 @@ internal fun paperTitle(name: String): String {
     return if (parts[0] == "jis") "$title (JIS)" else title
 }
 
+/** Real printers list a few dozen sizes; a reply with thousands is not one, and sorting them out is quadratic. */
+private const val MAX_MEDIA = 500
+
 /** Every size the printer lists, with its own name for each. Sizes this app already knows keep their names; others are named after the printer's. */
 internal fun matchPapers(media: List<String>): Map<PaperSize, String> {
     val out = LinkedHashMap<PaperSize, String>()
-    for (name in media) {
+    for (name in media.take(MAX_MEDIA)) {
         val (a, b) = pwgSizeMm(name) ?: continue
         val w = min(a, b)
         val h = max(a, b)
@@ -77,6 +80,23 @@ internal fun matchPapers(media: List<String>): Map<PaperSize, String> {
     }
     return out
 }
+
+/** A printer's reply is a few kilobytes of attributes; this is far more than any real one. */
+private const val MAX_REPLY_BYTES = 4_000_000
+
+/** Stops reading, with an [IOException], once [left] bytes have gone by, so a reply that never ends can't fill the memory. */
+private class CappedInput(source: InputStream, private var left: Int) : FilterInputStream(source) {
+    private fun take(n: Int) {
+        left -= n
+        if (left < 0) throw IOException(tr("its reply was too long"))
+    }
+
+    override fun read(): Int = super.read().also { if (it >= 0) take(1) }
+    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, minOf(len, left + 1)).also { if (it > 0) take(it) }
+}
+
+/** The printer answered the HTTP request, but not with 200: [code] is the status. */
+class IppHttpException(val code: Int, message: String) : IOException(message)
 
 /** IPP is HTTP POST of application/ipp. jipp only encodes the packets, so the HTTP part is the JDK's. */
 object HttpIpp : IppClientTransport {
@@ -91,6 +111,7 @@ object HttpIpp : IppClientTransport {
         try {
             c.requestMethod = "POST"
             c.doOutput = true
+            c.instanceFollowRedirects = false // a printer answers for itself; being sent on to another host is never right
             c.connectTimeout = 5_000
             c.readTimeout = 60_000 // a printer can sit on a big raster for a while before answering
             c.setRequestProperty("Content-Type", "application/ipp")
@@ -98,10 +119,16 @@ object HttpIpp : IppClientTransport {
             c.outputStream.use { out -> IppOutputStream(out).apply { write(packet); flush() }; body(out) }
             when (c.responseCode) {
                 200 -> Unit
-                401, 403 -> throw IOException(tr("The printer wants an administrator sign-in for this"))
-                else -> throw IOException(tr("Printer answered HTTP %s", c.responseCode))
+                401, 403 -> throw IppHttpException(c.responseCode, tr("The printer wants an administrator sign-in for this"))
+                else -> throw IppHttpException(c.responseCode, tr("Printer answered HTTP %s", c.responseCode))
             }
-            return c.inputStream.use { IppInputStream(it).readPacket() }
+            try {
+                return c.inputStream.use { IppInputStream(CappedInput(it, MAX_REPLY_BYTES)).readPacket() }
+            } catch (e: IOException) {
+                throw e
+            } catch (e: RuntimeException) {
+                throw IOException(tr("its reply was unreadable"), e) // jipp trusts the lengths in the packet; a hostile one makes it throw anything
+            }
         } finally {
             c.disconnect()
         }
@@ -134,8 +161,8 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
     val sides = resp.getValues(g, Types.sidesSupported)
     val formats = resp.getValues(g, Types.documentFormatSupported).toSet()
     // What we send is PWG-Raster whenever it's accepted, so the resolutions that count are the ones it lists for raster.
-    val rasterDpi = if ("image/pwg-raster" in formats) resp.getValues(g, Types.pwgRasterDocumentResolutionSupported).map { it.crossFeedResolution } else emptyList()
-    val dpi = rasterDpi.ifEmpty { resp.getValues(g, Types.printerResolutionSupported).map { it.crossFeedResolution } }.distinct().sorted()
+    val rasterDpi = if ("image/pwg-raster" in formats) resp.getValues(g, Types.pwgRasterDocumentResolutionSupported).map { it.crossFeedResolution }.filter { it > 0 } else emptyList()
+    val dpi = rasterDpi.ifEmpty { resp.getValues(g, Types.printerResolutionSupported).map { it.crossFeedResolution }.filter { it > 0 } }.distinct().sorted()
     val colorModes = resp.getValues(g, Types.printColorModeSupported)
     // Margins come per side, in 1/100 mm, across all the sizes: a 0 somewhere means edge-to-edge is possible, the smallest other value is the plain unprintable edge.
     val margins = listOf(Types.mediaBottomMarginSupported, Types.mediaTopMarginSupported, Types.mediaLeftMarginSupported, Types.mediaRightMarginSupported)
@@ -169,6 +196,7 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
     // "Brother DCP-L3560CDW series" says more than the device's own name ("BRW…").
     val name = resp.getValue(g, Types.printerMakeAndModel)?.asString() ?: resp.getValue(g, Types.printerName)?.asString() ?: address
     val maxPin = (resp.getValue(g, Types.jobPasswordSupported) ?: 0).coerceAtLeast(0)
+    val encryptions = resp.getValues(g, Types.jobPasswordEncryptionSupported).map { it.asString() }
     val extras = IppExtras(
         media, formats, resp.getValue(g, Types.pwgRasterDocumentSheetBack) ?: "normal", colorModes.toSet(),
         operations = resp.getValues(g, Types.operationsSupported).map { it.name.lowercase() }.toSet(),
@@ -179,10 +207,10 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
         moreInfo = resp.getValue(g, Types.printerMoreInfo)?.toString(),
         finishings = finishings,
         mediaReady = resp.getValues(g, Types.mediaReady).map { it.asString() }.toSet(),
-        pinSupported = maxPin > 0,
+        // Only "none" is ever sent as the encryption (see jobAttributes), so a printer that wants a hash isn't offered a PIN: it would hold the job behind a PIN nobody can type.
+        pinSupported = maxPin > 0 && ("none" in encryptions || encryptions.isEmpty()),
         identify = resp.getValues(g, Types.identifyActionsSupported).isNotEmpty(),
         pinMaxLength = maxPin,
-        pinEncryptions = resp.getValues(g, Types.jobPasswordEncryptionSupported).map { it.asString() }.filter { it.isNotBlank() },
     )
     return Probe(name, caps, extras)
 }
@@ -224,7 +252,7 @@ internal fun jobAttributes(printer: Printer, e: PrintJobConfig, ipp: IppExtras, 
         } else null,
         e.finishing?.takeIf { it in ipp.finishings }?.let { Types.finishings.of(Finishing.all[it] ?: Finishing(it, "option-$it")) },
         cleanPin?.let { Types.jobPassword.of(it.encodeToByteArray()) },
-        cleanPin?.let { Types.jobPasswordEncryption.of(ipp.pinEncryptions.firstOrNull() ?: "none") },
+        cleanPin?.let { Types.jobPasswordEncryption.of("none") }, // the PIN above is the plain text; naming a hash here would make the printer compare the wrong thing
     )
 }
 
@@ -261,8 +289,15 @@ class IppLink(
     private suspend fun <T> network(address: String, block: suspend () -> T): T = withContext(Dispatchers.IO) {
         try {
             block()
+        } catch (e: IppHttpException) {
+            // 401/403 already say what to do; any other status means something answered, so "is it on?" would point the wrong way.
+            throw IllegalStateException(if (e.code == 401 || e.code == 403) e.message else tr("%s answered with an error (HTTP %s). Check the address, or try again in a moment.", address, e.code), e)
+        } catch (e: UnknownHostException) {
+            throw IllegalStateException(tr("Couldn't find %s on this network. Check the name, or use the printer's IP address.", address), e)
+        } catch (e: SocketTimeoutException) {
+            throw IllegalStateException(tr("%s didn't answer in time. Is the printer on, and on the same network?", address), e)
         } catch (e: IOException) {
-            throw IllegalStateException(tr("Couldn't reach %s (%s). Is the printer on, and on the same network?", address, e.message), e)
+            throw IllegalStateException(tr("Couldn't reach %s (%s). Is the printer on, and on the same network?", address, e.message ?: e.javaClass.simpleName), e)
         }
     }
 
@@ -335,6 +370,8 @@ class IppLink(
 
     override suspend fun discover(): List<Found> = discoverIpp()
 
+    override fun canonical(address: String) = normalizeAddress(address)
+
     /**
      * Watches the job for a few seconds so a printer that takes the job and then drops it (wrong paper, a jam, data it can't read)
      * is reported instead of "Sent". Returns text to add to the "Sent to" message; throws if the printer gave the job up.
@@ -378,7 +415,8 @@ class IppLink(
 
     override suspend fun probe(address: String): Probe = network(address) {
         val uri = ippUri(address)
-        val resp = HttpIpp.send(uri, IppPacket.getPrinterAttributes(uri).build())
+        // Whatever answers on this address gets 10 s, not a print job's minute: the person is looking at a dialog.
+        val resp = HttpIpp.send(uri, IppPacket.getPrinterAttributes(uri).build(), onConnection = { it.readTimeout = 10_000 })
         check(resp.code < 0x100) { tr("Printer refused the request (%s)", resp.status) }
         readProbe(resp, address)
     }

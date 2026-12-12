@@ -6,7 +6,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-private const val MAX_FILE_BYTES = 100_000_000
+const val MAX_FILE_BYTES = 100_000_000
 
 /** Total decoded pixels stay roughly constant however many photos share the job, so a dozen photos can't exhaust a phone's memory. */
 private const val SINGLE_PHOTO_SIDE = 2560
@@ -34,6 +34,8 @@ suspend fun openDocument(files: List<Picked>): Doc = withContext(Dispatchers.Def
             try {
                 decodeImage(f.bytes).fitInside(side)
             } catch (e: IllegalArgumentException) {
+                // A file called .pdf that is neither a PDF nor a picture is a broken PDF (a download cut short, say), not a bad photo.
+                if (f.name.endsWith(".pdf", ignoreCase = true)) throw IllegalArgumentException(tr("That file isn't a readable PDF."), e)
                 // With several photos, say which one it was.
                 throw IllegalArgumentException(if (files.size > 1) "${f.name}: ${e.message}" else e.message, e)
             }
@@ -43,4 +45,4 @@ suspend fun openDocument(files: List<Picked>): Doc = withContext(Dispatchers.Def
 }
 
 /** A document's name as a file name: the characters no file system accepts become underscores. */
-fun fileSafe(name: String): String = name.map { if (it in "/\\:*?\"<>|" || it.code < 32) '_' else it }.joinToString("").trim().ifEmpty { "MatePrint" }
+fun fileSafe(name: String): String = name.map { if (it in "/\\:*?\"<>|" || it.code < 32) '_' else it }.joinToString("").trim().take(120).ifEmpty { "MatePrint" } // 255 is the most most file systems take, and ".pdf" goes on after this

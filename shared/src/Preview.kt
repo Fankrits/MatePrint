@@ -33,6 +33,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import androidx.compose.material3.Surface
 
 /** One sheet is drawn from pages rendered at about this size; a sheet with many images gets less each, since each is smaller on screen. */
 private const val PREVIEW_SIDE = 1400
@@ -74,7 +75,7 @@ fun SheetPreview(job: Job, sheet: Int, height: Dp = 340.dp, modifier: Modifier =
     val (pw, ph) = pageSizeMm(cfg)
     val margin = marginMm(cfg, pw, ph)
     val outline = MaterialTheme.colorScheme.outline
-    val guide = MaterialTheme.colorScheme.primary
+    val guide = Color(0xFF6750A4) // Material's baseline purple: the paper is white in a dark theme too, so the margin guide can't take the theme's light primary
     val smooth = cfg.color || cfg.dither == Dither.Grayscale // 1-bit output stays crisp
 
     Box(modifier.size((height.value * pw / ph).dp, height)) {
@@ -100,10 +101,10 @@ fun SheetPreview(job: Job, sheet: Int, height: Dp = 340.dp, modifier: Modifier =
         drawRect(outline, style = Stroke(1.dp.toPx()))
     }
     pictures.problem?.let {
-        Text(
-            it, Modifier.align(Alignment.Center).padding(16.dp), color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-        )
+        // On a card of its own: the theme's error colour is pale in dark mode and would vanish on the white page.
+        Surface(Modifier.align(Alignment.Center).padding(8.dp), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
+            Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+        }
     }
     }
 }

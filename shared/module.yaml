@@ -12,7 +12,6 @@ dependencies:
   - $compose.hotReload.runtimeApi
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
-  - $libs.kmp.printer.esc.pos
   - $libs.navigationevent.compose
   - $libs.material.kolor
   - $libs.filekit.dialogs.compose

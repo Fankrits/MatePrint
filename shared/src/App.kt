@@ -203,17 +203,23 @@ class PrintViewModel(
         private set
 
     /** Printers found on the network that aren't in the list yet. */
-    suspend fun discover(): List<Found> = link?.discover().orEmpty().filter { f -> printers.none { it.id == f.address } }
+    suspend fun discover(): List<Found> {
+        val l = link ?: return emptyList()
+        // Compared by canonical address: a printer typed in as "ipp://host" is the one found as "host".
+        fun same(a: String, b: String) = a == b || runCatching { l.canonical(a) == l.canonical(b) }.getOrDefault(false)
+        return l.discover().filter { f -> printers.none { same(it.address, f.address) } }
+    }
 
     /** Asks the printer at [address] what it is and what it can do, then adds and selects it. */
     suspend fun addPrinter(address: String): Printer {
         val l = checkNotNull(link) { tr("Adding printers isn't available on this platform yet.") }
-        val a = address.trim()
+        val a = l.canonical(address)
         busy = true
         try {
             val probe = l.probe(a)
             val added = Printer(a, probe.name, Transport.Wifi, a, Protocol.Ipp, probe.caps, probe.ipp)
-            printers.removeAll { it.id == added.id }
+            // The same printer added before under another spelling (an older version kept what was typed) is replaced, not doubled.
+            printers.removeAll { !it.builtIn && (it.id == a || runCatching { l.canonical(it.address) == a }.getOrDefault(false)) }
             printers.add(0, added)
             config = config.copy(printerId = added.id)
             return added
@@ -270,7 +276,7 @@ fun App() {
     val vm = viewModel { PrintViewModel() }
     val code = resolveLanguage(vm.language, deviceLanguage())
     LaunchedEffect(code) { I18n.table = loadTranslations(code) }
-    MateTheme(vm.themeMode, vm.palette) {
+    MateTheme(vm.themeMode, vm.palette, layoutDirectionOf(code)) {
         val dest = vm.dest
         fun go(d: Dest) = vm.go(d)
         var inspected by remember { mutableStateOf<Printer?>(null) }

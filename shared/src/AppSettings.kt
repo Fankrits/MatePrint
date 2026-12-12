@@ -31,6 +31,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.fankrits.mateprint.resources.Res
 import com.fankrits.mateprint.resources.ic_check_circle
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
 
 /** The app's own settings (as opposed to the print settings): for now, how it looks. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -45,7 +48,7 @@ fun AppSettingsScreen(vm: PrintViewModel) {
                         selected = m == vm.themeMode,
                         onClick = { vm.themeMode = m },
                         shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
-                        label = { Text(m.label, maxLines = 1) },
+                        label = { Text(m.label, maxLines = 1, autoSize = SegmentLabelSize) },
                     )
                 }
             }
@@ -67,7 +70,7 @@ fun AppSettingsScreen(vm: PrintViewModel) {
 @Composable
 private fun LanguageRow(name: String, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected, onClick = null, Modifier.padding(12.dp))
@@ -78,7 +81,7 @@ private fun LanguageRow(name: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun Swatch(p: Palette, selected: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.width(64.dp).selectable(selected, role = Role.RadioButton, onClick = onClick),
+        Modifier.widthIn(min = 64.dp, max = 112.dp).selectable(selected, role = Role.RadioButton, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -88,6 +91,6 @@ private fun Swatch(p: Palette, selected: Boolean, onClick: () -> Unit) {
         ) {
             if (selected) Box(contentAlignment = Alignment.Center) { MIcon(Res.drawable.ic_check_circle, null, Modifier.size(24.dp)) }
         }
-        Text(p.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Text(p.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
     }
 }

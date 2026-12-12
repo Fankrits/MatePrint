@@ -34,7 +34,7 @@ because the artifacts of a dry run can be downloaded by anyone who can see the r
    nothing; the files are kept for 14 days under the run's Artifacts.
 4. Tag and push:
    ```
-   git tag v0.4.0 && git push origin v0.4.0
+   git tag v0.5.0 && git push origin v0.5.0
    ```
    The workflow stops early if the tag is not `v` plus `versionName`, or if `versionCode` is not higher than the previous
    release's. Versions that start with `0.` are published as pre-releases.

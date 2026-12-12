@@ -29,7 +29,10 @@ import javax.imageio.ImageIO
 
 /** Reads [files] off the UI thread and hands them to the app: photos become pages, a PDF opens as the document. */
 private fun open(files: List<File>) {
-    CoroutineScope(Dispatchers.IO).launch { incoming = files.filter { it.isFile }.map { Picked(it.name, it.readBytes()) } }
+    CoroutineScope(Dispatchers.IO).launch {
+        // readCapped: a huge file dropped by mistake must not be read whole into memory before it can be refused.
+        incoming = files.filter { it.isFile }.mapNotNull { f -> runCatching { Picked(f.name, f.inputStream().use { it.readCapped() }) }.getOrNull() }
+    }
 }
 
 /** Files dragged onto the window. */

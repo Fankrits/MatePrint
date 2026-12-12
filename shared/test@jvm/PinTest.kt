@@ -87,20 +87,24 @@ class PinTest {
     }
 
     @Test
-    fun `the printer encryption list picks the first entry or defaults to none`() = runBlocking {
-        FakeIppPrinter(
-            extra = listOf(
-                Types.jobPasswordSupported.of(6),
-                Types.jobPasswordEncryptionSupported.of("sha-256", "none"),
-            ),
-        ).use { fake ->
+    fun `the PIN goes as plain text, so none is the only encryption ever named, and a printer that wants a hash isn't offered PINs`() = runBlocking {
+        FakeIppPrinter(extra = listOf(Types.jobPasswordSupported.of(6), Types.jobPasswordEncryptionSupported.of("sha2-256", "none"))).use { fake ->
             send(fake, pin = "2468")
-            assertEquals("sha-256", fake.job!!.getValue(Tag.jobAttributes, Types.jobPasswordEncryption)!!.asString())
+            assertEquals("none", fake.job!!.getValue(Tag.jobAttributes, Types.jobPasswordEncryption)!!.asString())
+            assertEquals("2468", fake.job!!.getValue(Tag.jobAttributes, Types.jobPassword)!!.decodeToString())
         }
 
+        // Nothing listed: plain too.
         FakeIppPrinter(extra = listOf(Types.jobPasswordSupported.of(6))).use { fake ->
             send(fake, pin = "2468")
             assertEquals("none", fake.job!!.getValue(Tag.jobAttributes, Types.jobPasswordEncryption)!!.asString())
+        }
+
+        // Hashes only: the PIN field is not shown, and nothing is held back.
+        FakeIppPrinter(extra = listOf(Types.jobPasswordSupported.of(6), Types.jobPasswordEncryptionSupported.of("sha2-256"))).use { fake ->
+            assertEquals(false, IppLink().probe(fake.address).ipp!!.pinSupported)
+            send(fake, pin = "2468")
+            assertNull(fake.job!!.getValue(Tag.jobAttributes, Types.jobPassword))
         }
     }
 

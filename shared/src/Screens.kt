@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetScaffold
@@ -59,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fankrits.mateprint.resources.Res
@@ -71,6 +75,14 @@ import com.fankrits.mateprint.resources.ic_photo_library
 import com.fankrits.mateprint.resources.ic_print
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.style.TextDirection
 
 // ───────────────────────── Shared pieces ─────────────────────────
 
@@ -213,10 +225,12 @@ private fun PreviewBody(vm: PrintViewModel, onPrinters: () -> Unit, onCancel: ((
         )
         // The pages get whatever height the header and hints leave, so they always sit fully above the sheet.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val pageHeight = (maxHeight - 8.dp).coerceIn(120.dp, 420.dp)
+            // A landscape sheet at full height would run off a phone's width, so the width limits it too (16 dp of padding each side).
+            val (sheetW, sheetH) = pageSizeMm(job.cfg)
+            val pageHeight = minOf(maxHeight - 8.dp, (maxWidth - 32.dp) * (sheetH / sheetW)).coerceIn(120.dp, 420.dp)
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(sheets) { s ->
-                    Box(contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.clearAndSetSemantics { contentDescription = tr("Sheet %s of %s", s + 1, sheets) }, contentAlignment = Alignment.BottomCenter) {
                         SheetPreview(job, s, pageHeight)
                         Surface(Modifier.padding(bottom = 12.dp), shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f), contentColor = MaterialTheme.colorScheme.inverseOnSurface) {
                             Text("${s + 1} / $sheets", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
@@ -249,6 +263,7 @@ private fun PrinterCard(p: Printer, selected: Boolean, onSelect: () -> Unit, onI
     val c = MaterialTheme.colorScheme
     OutlinedCard(
         onClick = onSelect,
+        modifier = Modifier.semantics { this.selected = selected; role = Role.RadioButton },
         colors = CardDefaults.outlinedCardColors(containerColor = if (selected) c.primaryContainer else c.surface),
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) c.primary else c.outlineVariant),
     ) {
@@ -275,13 +290,19 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
     var found by remember { mutableStateOf<List<Found>?>(null) } // null while searching
     var search by remember { mutableIntStateOf(0) }
     LaunchedEffect(search) { found = null; found = vm.discover() }
-    fun add(a: String) = scope.launch {
-        runCatching { vm.addPrinter(a) }
-            .onSuccess { onClose(it) }
-            .onFailure { error = it.message ?: tr("Couldn't add the printer.") }
+    var adding by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun add(a: String) {
+        error = null
+        adding = scope.launch {
+            runCatching { vm.addPrinter(a) }
+                .onSuccess { onClose(it) }
+                .onFailure { if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: tr("Couldn't add the printer.") }
+        }
     }
+    // Closing while the printer is being asked stops waiting for it: nothing is added, and nobody is stuck behind a printer that never answers.
+    fun close() { adding?.cancel(); onClose(null) }
     AlertDialog(
-        onDismissRequest = { if (!vm.busy) onClose(null) },
+        onDismissRequest = { close() },
         title = { Text(tr("Add printer")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -305,11 +326,15 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
                     onValueChange = { address = it; error = null },
                     label = { Text(tr("Address")) },
                     placeholder = { Text("192.168.1.20") },
+                    textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr), // an address reads left to right, also in Arabic
                     singleLine = true,
                     isError = error != null,
-                    supportingText = { error?.let { Text(it) } },
                     enabled = !vm.busy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (address.isNotBlank() && !vm.busy) add(address) }),
                 )
+                // Below everything, so it is seen whether the address came from the list or from the field.
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
@@ -319,7 +344,7 @@ fun AddPrinterDialog(vm: PrintViewModel, onClose: (Printer?) -> Unit) {
                 onClick = { add(address) },
             ) { Text(tr("Add")) }
         },
-        dismissButton = { TextButton(enabled = !vm.busy, onClick = { onClose(null) }) { Text(tr("Cancel")) } },
+        dismissButton = { TextButton(onClick = { close() }) { Text(tr("Cancel")) } },
     )
 }
 
@@ -543,7 +568,11 @@ internal fun SupplyGauges(supplies: List<Supply>, modifier: Modifier = Modifier)
 @Composable
 private fun SupplyRing(s: Supply) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val status = s.percent?.let { if (s.low) "$it% · ${tr("Low")}" else "$it%" } ?: if (s.low) tr("Low") else tr("OK")
+    Column(
+        Modifier.width(72.dp).clearAndSetSemantics { contentDescription = "${s.name}: $status" },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Box(contentAlignment = Alignment.Center) {
             // A ring at the level only when the printer gave a number; otherwise an empty ring and just "OK" or "Low".
             CircularProgressIndicator(

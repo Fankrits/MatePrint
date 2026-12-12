@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fankrits.mateprint.resources.Res
+import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.serialization.json.Json
 
 // Translation in one idea: the code keeps its English text, `tr("English text")` looks it up in the language in use, and a missing
@@ -11,7 +12,10 @@ import kotlinx.serialization.json.Json
 // translation. To add one: add the file and one line to [Languages]. scripts/i18n.py lists what a language still lacks.
 
 /** A language people can pick. [name] is written in that language, so it is never translated. */
-class Language(val code: String, val name: String)
+class Language(val code: String, val name: String, val rtl: Boolean = false)
+
+/** Layouts mirror for right-to-left languages. The device's own direction can't be used: the language can be chosen inside the app. */
+fun layoutDirectionOf(code: String) = if (Languages.firstOrNull { it.code == code }?.rtl == true) LayoutDirection.Rtl else LayoutDirection.Ltr
 
 /** English first; the rest are the files in composeResources/files/i18n. */
 val Languages = listOf(
@@ -20,7 +24,7 @@ val Languages = listOf(
     Language("es", "Español"),
     Language("zh", "简体中文"),
     Language("hi", "हिन्दी"),
-    Language("ar", "العربية"),
+    Language("ar", "العربية", rtl = true),
     Language("fr", "Français"),
     Language("pt", "Português"),
     Language("ru", "Русский"),

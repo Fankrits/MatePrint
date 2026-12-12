@@ -1,5 +1,7 @@
 package com.fankrits.mateprint
 
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /** A PDF's own unit is the point, 1/72 inch. */
@@ -8,12 +10,16 @@ internal const val PT_TO_MM = 25.4f / 72f
 /** A page is never rendered bigger than this many pixels (a bitmap that size is 64 MB). */
 private const val MAX_PIXELS = 15_990_000.0
 
-/** [dpi], lowered if a page of [widthMm] x [heightMm] at that resolution would be more than [MAX_PIXELS] pixels. */
+/** Nor longer than this on one side: a one-point-high page a mile wide is under the pixel limit but still a bitmap too wide to hold. */
+private const val MAX_SIDE_PIXELS = 20_000.0
+
+/** [dpi], lowered if a page of [widthMm] x [heightMm] at that resolution would be more than [MAX_PIXELS] pixels, or [MAX_SIDE_PIXELS] on a side. */
 internal fun clampDpi(widthMm: Float, heightMm: Float, dpi: Int): Float {
     val safeDpi = dpi.coerceAtLeast(1).toDouble()
     val pixels = widthMm / 25.4 * safeDpi * (heightMm / 25.4 * safeDpi)
-    if (pixels <= MAX_PIXELS) return safeDpi.toFloat()
-    return (safeDpi * sqrt(MAX_PIXELS / pixels)).toFloat()
+    val side = max(widthMm, heightMm) / 25.4 * safeDpi
+    val scale = min(if (pixels <= MAX_PIXELS) 1.0 else sqrt(MAX_PIXELS / pixels), if (side <= MAX_SIDE_PIXELS) 1.0 else MAX_SIDE_PIXELS / side)
+    return (safeDpi * scale).toFloat()
 }
 
 /** An open PDF. Rendering blocks; [Doc] serializes the calls, but implementations should still guard their own state. */

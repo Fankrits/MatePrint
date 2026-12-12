@@ -101,7 +101,6 @@ data class IppExtras(
     val pinSupported: Boolean = false,
     val identify: Boolean = false,
     val pinMaxLength: Int = 0,
-    val pinEncryptions: List<String> = emptyList(),
 )
 
 @Serializable
@@ -193,7 +192,7 @@ data class PrintJobConfig(
     val shortEdge: Boolean = false,
     val color: Boolean = true,
     val dither: Dither = Dither.Grayscale,
-    /** -100..100, same scale as kmp-printer's ESCPosImageHelper.adjustLevels. */
+    /** -100..100, as [adjustLevels] takes them. */
     val contrast: Int = 0,
     val brightness: Int = 0,
     val dpi: Int = 300,

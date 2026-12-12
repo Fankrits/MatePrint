@@ -67,6 +67,13 @@ import org.jetbrains.compose.resources.painterResource
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 
 /** Tap selects the profile; the X on a selected one deselects it; hold for Rename / Delete. */
 @Composable
@@ -81,6 +88,12 @@ private fun ProfileChip(vm: PrintViewModel, p: Profile, selected: Boolean) {
     Box {
         InputChip(
             selected = selected,
+            modifier = Modifier.semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(tr("Rename")) { renaming = true; true },
+                    CustomAccessibilityAction(tr("Delete")) { vm.profiles.remove(p); true },
+                )
+            },
             onClick = { if (held) held = false else vm.config = vm.settingsOf(p) },
             label = { Text(p.name) },
             interactionSource = source,
@@ -193,6 +206,7 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
             onValueChange = { edit { copy(pageRange = it) } },
             label = { Text(tr("Page range")) },
             placeholder = { Text(tr("All pages, or e.g. 1-3, 5")) },
+            textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr), // "1-3, 5" must not be reordered in Arabic
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -213,7 +227,22 @@ fun SettingsPanel(vm: PrintViewModel, modifier: Modifier = Modifier) {
 }
 
 /** "bypass-tray" -> "Bypass tray". */
-private fun String.pretty() = tr(replace('-', ' ').replaceFirstChar { it.uppercase() }) // what the printer calls it; translated when we know the word
+private val trayNumber = Regex("tray-(\\d+)")
+
+private fun String.pretty() = trayNumber.matchEntire(this)?.let { tr("Tray %s", it.groupValues[1]) }
+    ?: tr(replace('-', ' ').replaceFirstChar { it.uppercase() }) // what the printer calls it; translated when we know the word
+
+/** The paper types and trays printers most often report, as [pretty] spells them. Not used anywhere: marking them lets scripts/i18n.py demand a translation of each. */
+@Suppress("unused")
+private val printerWords = listOf(
+    mark("Stationery"), mark("Stationery inkjet"), mark("Stationery letterhead"), mark("Stationery lightweight"), mark("Stationery heavyweight"),
+    mark("Stationery coated"), mark("Stationery fine"), mark("Stationery preprinted"), mark("Stationery prepunched"),
+    mark("Photographic"), mark("Photographic glossy"), mark("Photographic matte"), mark("Photographic satin"), mark("Photographic semi gloss"),
+    mark("Photographic high gloss"), mark("Photographic film"), mark("Labels"), mark("Envelope"), mark("Cardstock"), mark("Transparency"),
+    mark("Letterhead"), mark("Plastic"), mark("Other"), mark("Paper"), mark("Roll"), mark("Continuous"), mark("Self adhesive"), mark("Multi part form"),
+    mark("Disc"), mark("Main"), mark("Alternate"), mark("Large capacity"), mark("Manual"), mark("Middle"), mark("Side"), mark("Photo"),
+    mark("By pass tray"), mark("Rear"),
+)
 
 @Composable
 private fun FinishingRow(caps: PrinterCapabilities?, selected: Int?, onSelect: (Int?) -> Unit) {
@@ -270,6 +299,9 @@ private fun PagesPerSheet(value: Int, onChange: (Int) -> Unit) {
     }
 }
 
+/** A segment's label shrinks, to 10 sp at the least, before it would be cut off mid-word ("Benutzerdefiniert" in three segments on a phone). */
+internal val SegmentLabelSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp)
+
 @Composable
 private fun <T> SegmentedChoice(label: String, options: List<T>, selected: T, name: (T) -> String, enabled: (T) -> Boolean = { true }, onSelect: (T) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -281,7 +313,7 @@ private fun <T> SegmentedChoice(label: String, options: List<T>, selected: T, na
                     onClick = { onSelect(o) },
                     enabled = enabled(o),
                     shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                    label = { Text(name(o), maxLines = 1) },
+                    label = { Text(name(o), maxLines = 1, autoSize = SegmentLabelSize) },
                 )
             }
         }
@@ -291,7 +323,7 @@ private fun <T> SegmentedChoice(label: String, options: List<T>, selected: T, na
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

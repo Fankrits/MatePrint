@@ -1,5 +1,6 @@
 package com.fankrits.mateprint
 
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
@@ -53,7 +54,9 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             val files = withContext(Dispatchers.IO) {
-                uris.mapNotNull { u -> runCatching { Picked(nameOf(u), contentResolver.openInputStream(u)!!.use { it.readBytes() }) }.getOrNull() }
+                // Only content:// is read: a file:// from another app could point at this app's own private files.
+                uris.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+                    .mapNotNull { u -> runCatching { Picked(nameOf(u), contentResolver.openInputStream(u)!!.use { it.readCapped() }) }.getOrNull() }
             }
             incoming = files
         }

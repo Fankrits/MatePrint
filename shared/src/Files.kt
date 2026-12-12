@@ -15,6 +15,7 @@ import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher
 import io.github.vinceglb.filekit.name
 import io.github.vinceglb.filekit.readBytes
+import io.github.vinceglb.filekit.size
 import io.github.vinceglb.filekit.write
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -47,10 +48,17 @@ fun rememberFilePicker(kind: PickKind, onError: (String) -> Unit, onPicked: (Lis
             return
         }
         scope.launch {
+            val tooBig = mutableListOf<String>()
             val picked = withContext(Dispatchers.IO) {
                 files.mapNotNull { file ->
                     try {
-                        Picked(file.name, file.readBytes())
+                        // Asked before reading: a file past the limit can't be opened, and reading it first could fill the memory.
+                        if (file.size() > MAX_FILE_BYTES) {
+                            tooBig += file.name
+                            null
+                        } else {
+                            Picked(file.name, file.readBytes())
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -58,7 +66,9 @@ fun rememberFilePicker(kind: PickKind, onError: (String) -> Unit, onPicked: (Lis
                     }
                 }
             }
-            if (picked.size < files.size) {
+            if (tooBig.isNotEmpty()) {
+                currentOnError(tr("%s is too large to open here (the limit is 100 MB).", tooBig[0]))
+            } else if (picked.size < files.size) {
                 currentOnError(if (picked.isEmpty()) tr("Couldn't read that file.") else tr("%s of the files couldn't be read and were skipped.", files.size - picked.size))
             }
             currentOnPicked(picked)
