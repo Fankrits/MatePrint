@@ -66,7 +66,7 @@ internal fun readSupplies(resp: IppPacket): List<Supply> {
 
 internal fun readStatus(resp: IppPacket): PrinterStatus {
     val g = Tag.printerAttributes
-    val phase = when (resp.getValue(g, Types.printerState)) {
+    val phase = when (resp.firstValue(g, Types.printerState)) {
         PrinterState.idle -> PrinterPhase.Idle
         PrinterState.processing -> PrinterPhase.Busy
         PrinterState.stopped -> PrinterPhase.Stopped
@@ -74,10 +74,10 @@ internal fun readStatus(resp: IppPacket): PrinterStatus {
     }
     return PrinterStatus(
         phase = phase,
-        accepting = resp.getValue(g, Types.printerIsAcceptingJobs),
+        accepting = resp.firstValue(g, Types.printerIsAcceptingJobs),
         problems = resp.getValues(g, Types.printerStateReasons).map(::reasonText).filter { it.isNotEmpty() }.distinct(),
         supplies = readSupplies(resp),
-        infoUri = resp.getValue(g, Types.printerSupplyInfoUri)?.toString(),
+        infoUri = resp.firstValue(g, Types.printerSupplyInfoUri)?.toString(),
     )
 }
 

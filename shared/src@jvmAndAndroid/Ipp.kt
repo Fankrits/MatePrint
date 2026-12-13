@@ -154,6 +154,13 @@ private fun customRangeFromSizes(sizes: List<MediaSizeSupported>): SizeRange? {
     )
 }
 
+/**
+ * The first value of [type] in the [group] of attributes, or null. jipp's own `IppPacket.getValue` throws "Empty list doesn't contain
+ * element at index 0" for an attribute the printer sent as no-value, unknown or unsupported (Brother printers do), so it isn't used.
+ */
+internal fun <T : Any> IppPacket.firstValue(group: Tag, type: com.hp.jipp.encoding.AttributeType<T>): T? =
+    attributeGroups.firstOrNull { it.tag == group }?.getValue(type)
+
 internal fun readProbe(resp: IppPacket, address: String): Probe {
     val g = Tag.printerAttributes
     val mediaNames = resp.getValues(g, Types.mediaSupported).map { it.asString() }
@@ -176,7 +183,7 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
     val short = "two-sided-short-edge" in sides
     val caps = PrinterCapabilities(
         thermal = false,
-        color = resp.getValue(g, Types.colorSupported) ?: ("color" in colorModes),
+        color = resp.firstValue(g, Types.colorSupported) ?: ("color" in colorModes),
         duplex = long || short,
         longEdge = long || !short,
         shortEdge = short,
@@ -186,7 +193,7 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
         customRange = range,
         paper = media.keys.toList().ifEmpty { listOf(Papers.A4) },
         dpi = dpi.ifEmpty { listOf(300) },
-        maxCopies = (resp.getValue(g, Types.copiesSupported)?.last ?: 99).coerceIn(1, 99),
+        maxCopies = (resp.firstValue(g, Types.copiesSupported)?.last ?: 99).coerceIn(1, 99),
         qualities = Quality.entries.filter { q -> resp.getValues(g, Types.printQualitySupported).any { it.code == q.ipp } },
         mediaTypes = if ("media-type" in col) resp.getValues(g, Types.mediaTypeSupported).map { it.asString() }.filter { it != "auto" } else emptyList(),
         trays = if ("media-source" in col) resp.getValues(g, Types.mediaSourceSupported).map { it.asString() }.filter { it != "auto" } else emptyList(),
@@ -194,17 +201,17 @@ internal fun readProbe(resp: IppPacket, address: String): Probe {
         finishings = finishings,
     )
     // "Brother DCP-L3560CDW series" says more than the device's own name ("BRW…").
-    val name = resp.getValue(g, Types.printerMakeAndModel)?.asString() ?: resp.getValue(g, Types.printerName)?.asString() ?: address
-    val maxPin = (resp.getValue(g, Types.jobPasswordSupported) ?: 0).coerceAtLeast(0)
+    val name = resp.firstValue(g, Types.printerMakeAndModel)?.asString() ?: resp.firstValue(g, Types.printerName)?.asString() ?: address
+    val maxPin = (resp.firstValue(g, Types.jobPasswordSupported) ?: 0).coerceAtLeast(0)
     val encryptions = resp.getValues(g, Types.jobPasswordEncryptionSupported).map { it.asString() }
     val extras = IppExtras(
-        media, formats, resp.getValue(g, Types.pwgRasterDocumentSheetBack) ?: "normal", colorModes.toSet(),
+        media, formats, resp.firstValue(g, Types.pwgRasterDocumentSheetBack) ?: "normal", colorModes.toSet(),
         operations = resp.getValues(g, Types.operationsSupported).map { it.name.lowercase() }.toSet(),
         ippVersions = resp.getValues(g, Types.ippVersionsSupported),
-        info = resp.getValue(g, Types.printerInfo)?.value?.takeIf { it.isNotBlank() },
-        location = resp.getValue(g, Types.printerLocation)?.value?.takeIf { it.isNotBlank() },
-        geoLocation = resp.getValue(g, Types.printerGeoLocation)?.toString(),
-        moreInfo = resp.getValue(g, Types.printerMoreInfo)?.toString(),
+        info = resp.firstValue(g, Types.printerInfo)?.value?.takeIf { it.isNotBlank() },
+        location = resp.firstValue(g, Types.printerLocation)?.value?.takeIf { it.isNotBlank() },
+        geoLocation = resp.firstValue(g, Types.printerGeoLocation)?.toString(),
+        moreInfo = resp.firstValue(g, Types.printerMoreInfo)?.toString(),
         finishings = finishings,
         mediaReady = resp.getValues(g, Types.mediaReady).map { it.asString() }.toSet(),
         // Only "none" is ever sent as the encryption (see jobAttributes), so a printer that wants a hash isn't offered a PIN: it would hold the job behind a PIN nobody can type.
@@ -385,7 +392,7 @@ class IppLink(
             if (id == null || System.currentTimeMillis() >= deadline) return tr(" (still printing)")
             Thread.sleep(pollMs)
             val r = HttpIpp.send(uri, IppPacket.getJobAttributes(uri, id, Types.jobState, Types.jobStateReasons).build())
-            state = r.getValue(Tag.jobAttributes, Types.jobState) ?: return ""
+            state = r.firstValue(Tag.jobAttributes, Types.jobState) ?: return ""
             why = r.getValues(Tag.jobAttributes, Types.jobStateReasons)
         }
         val detail = reasons(why)
@@ -401,8 +408,8 @@ class IppLink(
         val resp = runCatching {
             HttpIpp.send(uri, IppPacket.getJobAttributes(uri, id, Types.jobImpressionsCompleted, Types.jobMediaSheetsCompleted, Types.copiesActual).build())
         }.getOrNull()?.takeIf { it.code < 0x100 } ?: return ""
-        val pages = resp.getValue(Tag.jobAttributes, Types.jobImpressionsCompleted)?.takeIf { it > 0 }
-        val sheets = resp.getValue(Tag.jobAttributes, Types.jobMediaSheetsCompleted)?.takeIf { it > 0 }
+        val pages = resp.firstValue(Tag.jobAttributes, Types.jobImpressionsCompleted)?.takeIf { it > 0 }
+        val sheets = resp.firstValue(Tag.jobAttributes, Types.jobMediaSheetsCompleted)?.takeIf { it > 0 }
         val copies = resp.getValues(Tag.jobAttributes, Types.copiesActual).firstOrNull()?.takeIf { it > 1 }
         if (pages == null && sheets == null && copies == null) return ""
         return buildString {
@@ -517,7 +524,7 @@ class IppLink(
                     .build(),
             )
             check(created.code < 0x100) { tr("%s refused the job (%s)", printer.title, created.status) }
-            val id = created.getValue(Tag.jobAttributes, Types.jobId) ?: error(tr("%s refused the job.", printer.title))
+            val id = created.firstValue(Tag.jobAttributes, Types.jobId) ?: error(tr("%s refused the job.", printer.title))
             createdId = id
             val docPacket = IppPacket.sendDocument(uri, id)
                 .putOperationAttributes(
@@ -542,8 +549,8 @@ class IppLink(
             createdId?.let { cancelQuietly(uri, it) }
             tr("%s refused the job (%s)", printer.title, resp.status)
         }
-        val id = createdId ?: resp.getValue(Tag.jobAttributes, Types.jobId)
+        val id = createdId ?: resp.firstValue(Tag.jobAttributes, Types.jobId)
         val sent = if (id != null) tr("Sent to %s as job #%s", printer.title, id) else tr("Sent to %s", printer.title)
-        sent + followJob(uri, printer.name, id, resp.getValue(Tag.jobAttributes, Types.jobState), resp.getValues(Tag.jobAttributes, Types.jobStateReasons))
+        sent + followJob(uri, printer.name, id, resp.firstValue(Tag.jobAttributes, Types.jobState), resp.getValues(Tag.jobAttributes, Types.jobStateReasons))
     }
 }

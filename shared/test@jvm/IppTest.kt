@@ -269,4 +269,17 @@ class ProbeTest {
         assertTrue(p.caps.trays.isEmpty() && p.caps.mediaTypes.isEmpty() && !p.caps.customMedia) // no media-col-supported: it wouldn't understand them
         assertEquals(setOf("monochrome"), p.ipp!!.colorModes)
     }
+
+    @Test
+    fun `attributes a printer sends as no-value or unknown are skipped, not fatal`() {
+        // Brother printers answer some attributes with an out-of-band tag; jipp's IppPacket.getValue throws "Empty list doesn't contain element at index 0" on them.
+        val p = probe(
+            Types.printerMakeAndModel.noValue(), Types.printerName.of("BRW1234"), Types.colorSupported.unknown(), Types.copiesSupported.unsupported(),
+            Types.jobPasswordSupported.noValue(), Types.printerInfo.noValue(), Types.printerLocation.unknown(),
+            Types.pwgRasterDocumentSheetBack.noValue(), Types.printerGeoLocation.unknown(), Types.printerMoreInfo.noValue(),
+        )
+        assertEquals("BRW1234", p.name)
+        assertEquals(99, p.caps.maxCopies)
+        readStatus(IppPacket(Status.successfulOk, 1, groupOf(Tag.printerAttributes, Types.printerState.noValue(), Types.printerIsAcceptingJobs.unknown(), Types.printerSupplyInfoUri.noValue())))
+    }
 }
