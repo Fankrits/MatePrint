@@ -28,6 +28,8 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fankrits.mateprint.resources.Res
@@ -105,11 +107,11 @@ class PrintViewModel(
      * Opens [files] as the document, or after its pages when [append] is set and a document is already open.
      * Throws a readable error, leaving the current document alone, if they can't be opened.
      */
-    suspend fun open(files: List<Picked>, append: Boolean = false) {
+    suspend fun open(files: List<Picked>, append: Boolean = false, password: String? = null, fonts: FontFamily.Resolver? = null) {
         check(!busy) { tr("Wait for the current job to finish.") }
         busy = true
         try {
-            val next = openDocument(files)
+            val next = openDocument(files, password, fonts)
             doc.takeIf { append }?.let { doc = it + next } ?: show(next)
         } finally {
             busy = false
@@ -290,19 +292,23 @@ fun App() {
 
         // Set by the + on Preview, cleared by every pick from Home, so a cancelled picker can't leak into the next one.
         var appending by remember { mutableStateOf(false) }
-        val openFiles: (List<Picked>) -> Unit = { files ->
+        val fonts = LocalFontFamilyResolver.current
+        var locked by remember { mutableStateOf<Locked?>(null) }
+        fun openWith(files: List<Picked>, password: String?) {
             if (files.isNotEmpty()) scope.launch {
                 val before = vm.doc?.count ?: 0
-                runCatching { vm.open(files, appending) }
+                runCatching { vm.open(files, appending, password, fonts) }
                     .onSuccess {
                         go(Dest.Preview)
                         val d = checkNotNull(vm.doc)
                         val pages = pagesText(d.count)
                         say(if (appending) tr("Added %s · %s in total", d.count - before, pages) else tr("Opened %s · %s", d.name, pages))
                     }
-                    .onFailure { say(it.message ?: tr("Couldn't open that file.")) }
+                    .onFailure { if (it is PasswordNeeded) locked = Locked(files, it.wrong) else say(it.message ?: tr("Couldn't open that file.")) }
             }
         }
+        val openFiles: (List<Picked>) -> Unit = { openWith(it, null) }
+        locked?.let { l -> key(l) { PasswordDialog(l.files[0].name, l.wrong, onDismiss = { locked = null }) { pw -> locked = null; openWith(l.files, pw) } } } // a new dialog for each try: an empty field, and the wrong-password note
         LaunchedEffect(incoming) {
             if (incoming.isNotEmpty()) { appending = false; openFiles(incoming); incoming = emptyList() }
         }

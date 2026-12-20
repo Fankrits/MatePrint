@@ -43,7 +43,7 @@
         <array>
             <dict>
                 <key>CFBundleTypeName</key>
-                <string>Photos and PDFs</string>
+                <string>Photos and documents</string>
                 <key>CFBundleTypeRole</key>
                 <string>Viewer</string>
                 <key>LSHandlerRank</key>
@@ -52,6 +52,10 @@
                 <array>
                     <string>com.adobe.pdf</string>
                     <string>public.image</string>
+                    <string>public.plain-text</string>
+                    <string>public.comma-separated-values-text</string>
+                    <string>net.daringfireball.markdown</string>
+                    <string>org.openxmlformats.wordprocessingml.document</string>
                 </array>
             </dict>
         </array>

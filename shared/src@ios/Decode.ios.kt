@@ -92,3 +92,5 @@ actual fun decodeShrunk(bytes: ByteArray, maxSide: Int): Decoded? {
         platform.CoreFoundation.CFRelease(source)
     }
 }
+
+internal actual val imagePickerType: io.github.vinceglb.filekit.dialogs.FileKitType = io.github.vinceglb.filekit.dialogs.FileKitType.Image

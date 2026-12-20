@@ -33,5 +33,11 @@ interface PdfFile {
     fun close()
 }
 
-/** Opens a PDF held in memory. Throws [IllegalArgumentException] with a message fit to show a person: not a PDF, damaged, password protected, no pages. */
-expect fun openPdf(bytes: ByteArray): PdfFile
+/** The PDF is locked: ask for its password and open it again with it. [wrong] when a password was given and didn't unlock it. */
+class PasswordNeeded(val wrong: Boolean) : IllegalArgumentException(if (wrong) tr("That password isn't right.") else tr("This PDF is password protected."))
+
+/**
+ * Opens a PDF held in memory, unlocking it with [password] if it is locked. Throws [PasswordNeeded] when it is locked and
+ * [password] doesn't open it, otherwise [IllegalArgumentException] with a message fit to show a person: not a PDF, damaged, no pages.
+ */
+expect fun openPdf(bytes: ByteArray, password: String? = null): PdfFile

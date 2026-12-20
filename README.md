@@ -4,7 +4,7 @@
 
 # MatePrint
 
-**Print photos and PDFs from your phone, tablet or computer. Several pages to a sheet, a live preview, any printer.**
+**Print photos, PDFs and documents from your phone, tablet or computer. Several pages to a sheet, a live preview, any printer.**
 
 ![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)
 ![iOS](https://img.shields.io/badge/iOS-iPhone%20%26%20iPad-000000?logo=apple&logoColor=white)
@@ -32,8 +32,10 @@ device already knows, or to a PDF file.
 ## Features
 
 ### Open
-- **Photos** (several at once, in the order you pick them) or a **PDF**, with the system file picker.
-- **Send files to the app:** Open with and Share on Android (photos and PDFs), Open in on iOS, and on the desktop a drop
+- **Photos** (several at once, in the order you pick them: JPEG, PNG, WebP, HEIC and the rest the device reads) or one
+  **document**, with the system file picker: a PDF, a Word file (.docx), plain text (.txt), Markdown (.md) or CSV.
+- **Locked PDFs** ask for their password.
+- **Send files to the app:** Open with and Share on Android (photos, PDFs, text and Word files), Open in on iOS, and on the desktop a drop
   onto the window, a file named on the command line, or Open with on macOS.
 - **Add more files** to the open document with the + on the preview: their pages go after the current ones.
 
@@ -112,11 +114,15 @@ with Xcode.
   than about 16 megapixels each.
 - A saved PDF holds each sheet as a picture, so text in it can't be selected or searched, even when the source was a PDF.
   The whole file is built in memory, so one export is capped at 64 MB; export fewer pages or a lower resolution beyond that.
-- Plain text is not a source, and the share sheet passes on only photos and PDFs. Web pages: save the page as a PDF and
-  open that.
+- Text, Markdown, CSV and Word files are laid out on A4 pages by the app itself. A Word file keeps only its words,
+  headings, bold, italics, lists and tables (cells side by side); pictures, columns, headers and footers are left out, so
+  for a faithful print save it as a PDF first. Old .doc files are not read, and a text file is capped at 2 million characters.
+- HEIC photos open on Android 9 or newer, iOS and macOS; on Windows and Linux they have to be saved as JPEG first.
+- Password-protected PDFs open on the desktop, iOS and Android 15 (Android 11 to 14 once a system update adds it).
+- Web pages: save the page as a PDF and open that.
 
 **Platforms**
-- iOS opens photos and PDFs, writes PDFs and prints through the system print dialog (AirPrint). It has no IPP client of
+- iOS opens photos, PDFs and documents, writes PDFs and prints through the system print dialog (AirPrint). It has no IPP client of
   its own, and every sheet in a PDF it writes is a JPEG. Its shared tests pass on the iOS simulator, and the app builds,
   launches and shows its home screen there, but its screens have not been tapped through and it has never run on a
   device.

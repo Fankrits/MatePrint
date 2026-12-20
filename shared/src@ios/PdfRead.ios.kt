@@ -86,16 +86,16 @@ private class IosPdfFile(private val doc: CGPDFDocumentRef) : PdfFile {
     }
 }
 
-actual fun openPdf(bytes: ByteArray): PdfFile {
+actual fun openPdf(bytes: ByteArray, password: String?): PdfFile {
     val data = CFBridgingRetain(bytes.toNSData())
     val provider = CGDataProviderCreateWithCFData(data?.reinterpret())
     CFBridgingRelease(data) // the provider keeps its own hold on the bytes
     val doc = CGPDFDocumentCreateWithProvider(provider)
     CGDataProviderRelease(provider)
     if (doc == null) throw IllegalArgumentException(tr("That file isn't a readable PDF."))
-    if (CGPDFDocumentIsEncrypted(doc) && !CGPDFDocumentIsUnlocked(doc) && !CGPDFDocumentUnlockWithPassword(doc, "")) {
+    if (CGPDFDocumentIsEncrypted(doc) && !CGPDFDocumentIsUnlocked(doc) && !CGPDFDocumentUnlockWithPassword(doc, password.orEmpty())) {
         CGPDFDocumentRelease(doc)
-        throw IllegalArgumentException(tr("This PDF is password protected."))
+        throw PasswordNeeded(wrong = password != null)
     }
     if (CGPDFDocumentGetNumberOfPages(doc) == 0uL) {
         CGPDFDocumentRelease(doc)

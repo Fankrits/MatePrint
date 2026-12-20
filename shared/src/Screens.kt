@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fankrits.mateprint.resources.Res
@@ -133,7 +134,7 @@ private fun PrinterWarnings(warnings: List<String>, modifier: Modifier = Modifie
 /** Where a document can come from. */
 enum class Source(private val en: String, val icon: DrawableResource) {
     Photos(mark("Photos & images"), Res.drawable.ic_photo_library),
-    Documents(mark("Documents (PDF)"), Res.drawable.ic_article);
+    Documents(mark("Documents"), Res.drawable.ic_article);
 
     val title: String get() = tr(en)
 }
@@ -279,6 +280,38 @@ private fun PrinterCard(p: Printer, selected: Boolean, onSelect: () -> Unit, onI
             TextButton(onClick = onInspect) { Text(tr("Details")) }
         }
     }
+}
+
+/** A locked PDF waiting for its password: the files to open again, and whether the last password tried was wrong. */
+class Locked(val files: List<Picked>, val wrong: Boolean)
+
+/** Asks for the password of the locked PDF [name]. [wrong] says the last one didn't open it. */
+@Composable
+fun PasswordDialog(name: String, wrong: Boolean, onDismiss: () -> Unit, onOpen: (String) -> Unit) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("This PDF is password protected.")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(tr("Enter the password to open %s.", name), style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(tr("Password")) },
+                    isError = wrong && password.isEmpty(),
+                    supportingText = if (wrong && password.isEmpty()) ({ Text(tr("That password isn't right.")) }) else null,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (password.isNotEmpty()) onOpen(password) }),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = password.isNotEmpty(), onClick = { onOpen(password) }) { Text(tr("Open")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
+    )
 }
 
 /** Asks for an address, then reads the printer's capabilities from the printer before adding it. */

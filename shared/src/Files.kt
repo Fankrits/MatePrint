@@ -28,12 +28,15 @@ class Picked(val name: String, val bytes: ByteArray)
 
 enum class PickKind { Image, Document }
 
+/** The photo picker on phones; on desktop, a file dialog for every image format the app reads (FileKit's own list lacks WebP and HEIC). */
+internal expect val imagePickerType: FileKitType
+
 /** Files handed to the app from outside (Open with, Share, the command line). App opens them as soon as it sees some. */
 var incoming by mutableStateOf<List<Picked>>(emptyList())
 
 /**
  * Returns a function that opens the system file picker. Images can be picked several at a time (each becomes a page, in the
- * order picked); a document is one PDF. [onPicked] gets an empty list when the person cancels; files that can't be read
+ * order picked); a document is one PDF, Word, text, Markdown or CSV file. [onPicked] gets an empty list when the person cancels; files that can't be read
  * are skipped and reported through [onError].
  */
 @Composable
@@ -77,13 +80,13 @@ fun rememberFilePicker(kind: PickKind, onError: (String) -> Unit, onPicked: (Lis
 
     val launcher = when (kind) {
         PickKind.Image -> rememberFilePickerLauncher(
-            type = FileKitType.Image,
+            type = imagePickerType,
             mode = FileKitMode.Multiple(),
             onError = { currentOnError(tr("The photo picker couldn't open.")) },
             onResult = { files -> readAll(files) },
         )
         PickKind.Document -> rememberFilePickerLauncher(
-            type = FileKitType.File("pdf"),
+            type = FileKitType.File("pdf", "docx", "txt", "md", "markdown", "csv", "tsv"),
             mode = FileKitMode.Single,
             onError = { currentOnError(tr("The file picker couldn't open.")) },
             onResult = { file -> readAll(listOfNotNull(file)) },

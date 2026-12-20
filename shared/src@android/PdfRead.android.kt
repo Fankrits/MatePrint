@@ -1,9 +1,13 @@
 package com.fankrits.mateprint
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.pdf.LoadParams
 import android.graphics.pdf.PdfRenderer
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.ext.SdkExtensions
 import java.io.File
 import java.io.IOException
 import kotlin.math.max
@@ -59,7 +63,15 @@ private class AndroidPdfFile(
     }
 }
 
-actual fun openPdf(bytes: ByteArray): PdfFile {
+/** PdfRenderer takes a password from Android 15, and on Android 11 to 14 once a system update brings it (SDK extension 13). */
+private val passwordsWork: Boolean
+    get() = Build.VERSION.SDK_INT >= 35 || (Build.VERSION.SDK_INT >= 30 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13)
+
+@SuppressLint("NewApi") // LoadParams is only reached when passwordsWork says it is there
+private fun openRenderer(pfd: ParcelFileDescriptor, password: String?): PdfRenderer =
+    if (password != null && passwordsWork) PdfRenderer(pfd, LoadParams.Builder().setPassword(password).build()) else PdfRenderer(pfd)
+
+actual fun openPdf(bytes: ByteArray, password: String?): PdfFile {
     val tempFile = try {
         File.createTempFile("mateprint-", ".pdf").apply { writeBytes(bytes) }
     } catch (e: IOException) {
@@ -70,7 +82,7 @@ actual fun openPdf(bytes: ByteArray): PdfFile {
     var renderer: PdfRenderer? = null
     try {
         pfd = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY)
-        renderer = PdfRenderer(pfd)
+        renderer = openRenderer(pfd, password)
         val count = renderer.pageCount
         if (count <= 0) {
             throw IllegalArgumentException(tr("This PDF has no pages."))
@@ -88,7 +100,8 @@ actual fun openPdf(bytes: ByteArray): PdfFile {
         quietly { renderer?.close() }
         quietly { pfd?.close() }
         tempFile.delete()
-        throw IllegalArgumentException(tr("This PDF is password protected."), e)
+        if (!passwordsWork) throw IllegalArgumentException(tr("This PDF is password protected, and this version of Android can't open locked PDFs."), e)
+        throw PasswordNeeded(wrong = password != null).initCause(e)
     } catch (e: IllegalArgumentException) {
         quietly { renderer?.close() }
         quietly { pfd?.close() }

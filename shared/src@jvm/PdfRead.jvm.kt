@@ -42,11 +42,11 @@ private class JvmPdfFile(private val doc: PDDocument) : PdfFile {
     }
 }
 
-actual fun openPdf(bytes: ByteArray): PdfFile {
+actual fun openPdf(bytes: ByteArray, password: String?): PdfFile {
     val doc = try {
-        Loader.loadPDF(bytes)
+        Loader.loadPDF(bytes, password.orEmpty()) // "" opens files that are locked only against editing
     } catch (e: InvalidPasswordException) {
-        throw IllegalArgumentException(tr("This PDF is password protected."), e)
+        throw PasswordNeeded(wrong = password != null).initCause(e)
     } catch (e: IOException) {
         throw IllegalArgumentException(tr("That file isn't a readable PDF."), e)
     }
